@@ -1,8 +1,5 @@
 # equalizer-3band
-
 Web-based 3-band audio equalizer (**Low**, **Mid**, **High**) untuk membandingkan performa filter digital **FIR** vs **IIR**.
-
----
 
 ## Arsitektur Pipeline PK-1
 
@@ -28,21 +25,22 @@ Web-based 3-band audio equalizer (**Low**, **Mid**, **High**) untuk membandingka
 
 ## API Reference (pk1_preprocessing.py)
 `SYSTEM_SPECS (dict)`
-> Konstanta baseline parameter sistem (sampling rate, block size, spesifikasi DC blocker, crossover band, dan toleransi riak/atenuasi).
+
+- Konstanta baseline parameter sistem (sampling rate, block size, spesifikasi DC blocker, crossover band, dan toleransi riak/atenuasi).
 
 `load_and_preprocess_audio(file_input, target_fs=48000, normalize=True) -> tuple[np.ndarray, int]`
-> Mendukung file path (str) maupun objek in-memory (BytesIO / Streamlit UploadedFile).
 
-> Konversi ke mono float64, resampling ke 48 kHz, dan peak normalization ke 0.95 (-0.45 dBFS) sebagai headroom.
+- Mendukung file path (str) maupun objek in-memory (BytesIO / Streamlit UploadedFile).
+- Konversi ke mono float64, resampling ke 48 kHz, dan peak normalization ke 0.95 (-0.45 dBFS) sebagai headroom.
 
 `design_dc_blocker(fs=48000, fc=20.0, order=4) -> np.ndarray`
-> Mengembalikan matriks koefisien Second-Order Sections (sos, shape (2, 6)) untuk IIR Butterworth HPF.
+- Mengembalikan matriks koefisien Second-Order Sections (sos, shape (2, 6)) untuk IIR Butterworth HPF.
 
 `process_dc_blocker_blockwise(audio_signal, sos, block_size=1024) -> np.ndarray`
-> Pemrosesan kausal per blok (N = 1024) dengan mempertahankan filter state (zi -> zf) antarblok via scipy.signal.sosfilt.
+- Pemrosesan kausal per blok (N = 1024) dengan mempertahankan filter state (zi -> zf) antarblok via scipy.signal.sosfilt.
 
 `analyze_and_plot_signal(raw_sig, clean_sig, fs, title_prefix, save_fig_path) -> dict`
-> Ekstraksi metrik sinyal (durasi, jumlah blok, DC offset, RMS dBFS) dan ekspor plot waveform + spektrum FFT (Hanning window).
+- Ekstraksi metrik sinyal (durasi, jumlah blok, DC offset, RMS dBFS) dan ekspor plot waveform + spektrum FFT (Hanning window).
 
 ## Spesifikasi
 
