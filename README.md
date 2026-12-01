@@ -100,3 +100,33 @@ def preprocess_pipeline(uploaded_file):
     clean_sig = process_dc_blocker_blockwise(raw_sig, sos_dc, block_size=SYSTEM_SPECS["block_size"])
     return clean_sig, fs
 ```
+
+## Dataset Uji & Hasil Baseline PK-1
+
+Dataset uji terstandar disimpan di direktori `output_pk1/` dalam format **WAV 48 kHz, Mono, 16-bit PCM**:
+
+1. **Klip 1 — Ucapan (`Klip_1_Ucapan_clean.wav`):**
+   * **Sumber:** Direkam enggunakan laptop, kalimat dari Harvard Sentences (IEEE Recommended Practice for Speech Quality Measurements).
+   * **Distribusi Energi:** Low (`22.2%`), Mid (`74.6%`), High (`3.1%`)
+2. **Klip 2 — Musik Instrumen (`Klip_2_Musik_clean.wav`):**
+   * **Sumber:** Musik instrumen **Freesound**.
+   * **Distribusi Energi:** Low (`76.6%`), Mid (`14.1%`), High (`9.3%`)
+
+#### Metrik Kuantitatif Hasil Pra-Pemrosesan
+
+| Metrik | Klip 1 (Ucapan) | Klip 2 (Musik) |
+| :--- | :--- | :--- |
+| **Durasi** | `29.02 detik` | `17.78 detik` |
+| **Jumlah Sampel (`48 kHz`)** | `1.392.751 sampel` | `853.335 sampel` |
+| **Jumlah Blok ($N = 1024$)** | `1.361 blok` | `834 blok` |
+| **DC Offset Awal** | `-0.000002` | `-0.000172` |
+| **DC Offset Akhir (Pasca-HPF 20 Hz)** | `-0.000002` | `-0.000024` |
+| **Level RMS** | `-21.71 dBFS` | `-12.56 dBFS` |
+
+### Koefisien SOS DC Blocker (IIR Butterworth Orde 4, $f_c = 20\text{ Hz}$)
+Matriks koefisien *Second-Order Sections* (`2 x 6`) yang dihasilkan `design_dc_blocker()` pada $f_s = 48\text{ kHz}$:
+
+```python
+[[ 0.99658527, -1.99317054,  0.99658527,  1.        , -1.99516742,  0.99517426],
+ [ 1.        , -2.        ,  1.        ,  1.        , -1.99799143,  0.99799828]]
+ ```
