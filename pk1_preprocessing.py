@@ -1,161 +1,273 @@
-import os
-import numpy as np
-import soundfile as sf
-import librosa
-from scipy import signal
-import matplotlib.pyplot as plt
+import csv
+from pathlib import Path
 
-# 1. BASELINE SPESIFIKASI KUANTITATIF SISTEM
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy import signal
+import soundfile as sf
+
+try:
+    import librosa
+except ImportError:
+    librosa = None
+
+ROOT_DIR = Path(__file__).resolve().parent
+SUPPORTED_EXTS = {".wav", ".mp3", ".aac", ".m4a", ".flac", ".ogg"}
+
+# 1. SPESIFIKASI SISTEM & PROFIL DEGRADASI
 
 SYSTEM_SPECS = {
-    "fs": 48000,               # Frekuensi sampling standar (Hz)
-    "block_size": 1024,        # Ukuran blok streaming (21.33 ms per blok)
+    "fs": 48000,
+    "block_size": 1024,
     "dc_blocker": {
-        "f_stop": 5.0,         # Stopband DC Blocker (Hz)
-        "f_pass": 20.0,        # Passband DC Blocker (Hz)
-        "order": 4,            # IIR Butterworth Orde 4 (2 SOS)
-        "rp": 1.0,             # Passband ripple max (dB)
-        "as": 40.0             # Stopband attenuation min (dB)
+        "f_pass": 20.0,
+        "f_stop": 5.0,
+        "rp": 1.0,
+        "as": 40.0,
     },
     "bands": {
-        "low":  {"type": "lowpass",  "f_pass": 220.0, "f_stop": 280.0, "fc": 250.0},
-        "mid":  {"type": "bandpass", "f_stop1": 220.0, "f_pass1": 280.0, "f_pass2": 3800.0, "f_stop2": 4200.0},
-        "high": {"type": "highpass", "f_stop": 3800.0, "f_pass": 4200.0, "fc": 4000.0}
+        "low": {"f_pass": 220.0, "f_stop": 280.0, "fc": 250.0},
+        "mid": {"f_stop1": 220.0, "f_pass1": 280.0, "f_pass2": 3800.0, "f_stop2": 4200.0},
+        "high": {"f_stop": 3800.0, "f_pass": 4200.0, "fc": 4000.0},
     },
-    "filter_tolerance": {
-        "rp": 1.0,             # Passband ripple <= 1 dB
-        "as": 40.0             # Stopband attenuation >= 40 dB
-    }
+    "tolerances": {"rp": 1.0, "as": 40.0},
 }
 
-# 2. MODUL DECODER, RESAMPLER & NORMALISASI (KOMPATIBEL FILE LOKAL & WEB)
+# Profil degradasi untuk pengujian EQ: (sub_bass_boost_db, treble_cut_db, rumble_snr_db)
+DEGRADE_PROFILES = {
+    "dev": (4.0, -14.0, 12.0),
+    "test": (6.0, -18.0, 9.0),
+}
+
+# 2. DISCOVERY & PEMUATAN AUDIO (FILE / IN-MEMORY)
+
+def discover_dataset_files(dataset_dir=None, splits=("dev", "test", "real_record")):
+    """Memindai file audio di subfolder dataset secara terurut."""
+    base_dir = Path(dataset_dir) if dataset_dir else ROOT_DIR / "dataset"
+    files = []
+    for split in splits:
+        split_dir = base_dir / split
+        if not split_dir.exists():
+            continue
+        for p in sorted(split_dir.iterdir()):
+            if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS:
+                files.append({"split": split, "label": p.stem, "path": p})
+    return files
 
 def load_and_preprocess_audio(file_input, target_fs=48000, normalize=True):
     """
-    Menerima path file lokal (str) maupun objek file upload dari web (BytesIO).
-    Mengubah ke mono, resampling ke 48 kHz floating-point, dan normalisasi puncak.
+    Memuat audio dari path atau BytesIO/UploadedFile, konversi ke mono float64,
+    resampling ke target_fs (48 kHz), dan peak normalization ke 0.95 (-0.45 dBFS).
     """
-    if isinstance(file_input, str) and not os.path.exists(file_input):
-        raise FileNotFoundError(f"File tidak ditemukan: {file_input}")
+    try:
+        if hasattr(file_input, "seek"):
+            file_input.seek(0)
+        sig, orig_fs = sf.read(file_input, dtype="float64", always_2d=False)
+        if sig.ndim > 1:
+            sig = np.mean(sig, axis=1)
+        if orig_fs != target_fs:
+            if librosa is not None:
+                sig = librosa.resample(sig, orig_sr=orig_fs, target_sr=target_fs).astype(np.float64)
+            else:
+                gcd = np.gcd(int(orig_fs), int(target_fs))
+                sig = signal.resample_poly(sig, target_fs // gcd, orig_fs // gcd).astype(np.float64)
+    except Exception:
+        if librosa is None:
+            raise RuntimeError("Format non-WAV membutuhkan library 'librosa' dan 'ffmpeg'.")
+        if hasattr(file_input, "seek"):
+            file_input.seek(0)
+        sig, _ = librosa.load(file_input, sr=target_fs, mono=True)
+        sig = np.asarray(sig, dtype=np.float64)
 
-    y, fs = librosa.load(file_input, sr=target_fs, mono=True)
-    y = y.astype(np.float64)
+    if normalize:
+        peak = np.max(np.abs(sig))
+        if peak > 1e-12:
+            sig = sig * (0.95 / peak)
 
-    if normalize and np.max(np.abs(y)) > 0:
-        y = 0.95 * (y / np.max(np.abs(y)))
+    return sig, int(target_fs)
 
-    return y, fs
+# 3. DESAIN & PEMROSESAN DC BLOCKER (IIR BUTTERWORTH SOS)
 
-# 3. PERANCANGAN & PEMROSESAN BLOK DC BLOCKER (IIR BUTTERWORTH ORDE 4)
-
-def design_dc_blocker(fs=48000, fc=20.0, order=4):
+def design_dc_blocker(fs=48000, f_pass=20.0, f_stop=5.0, rp=1.0, as_=40.0, return_info=False):
     """
-    Merancang IIR Butterworth High-Pass Filter Orde 4 (2 SOS) untuk DC Blocker.
+    Merancang High-Pass IIR Butterworth via buttord dan mengembalikan koefisien SOS (float64).
     """
-    sos = signal.butter(order, fc, btype='highpass', fs=fs, output='sos')
-    return sos
+    nyq = 0.5 * fs
+    order, wn = signal.buttord(f_pass / nyq, f_stop / nyq, rp, as_)
+    sos = signal.butter(order, wn, btype="highpass", output="sos").astype(np.float64)
+
+    if not return_info:
+        return sos
+
+    w, h = signal.sosfreqz(sos, worN=[f_stop, f_pass], fs=fs)
+    mag_db = 20.0 * np.log10(np.maximum(np.abs(h), 1e-12))
+    info = {
+        "order": int(order),
+        "n_sos": int(sos.shape[0]),
+        "f_3db_hz": round(float(wn * nyq), 2),
+        "gain_stop_db": round(float(mag_db[0]), 1),
+        "gain_pass_db": round(float(mag_db[1]), 1),
+    }
+    return sos, info
 
 def process_dc_blocker_blockwise(audio_signal, sos, block_size=1024):
-    """
-    Memproses sinyal secara kausal per blok (N=1024 sampel) dengan menyimpan
-    state antarblok (zi -> zf) agar bebas diskontinuitas (siap untuk PK-3).
-    """
-    num_samples = len(audio_signal)
-    output_signal = np.zeros_like(audio_signal)
+    """Pemrosesan kausal per blok dengan mempertahankan state filter (zi) antarblok."""
+    sig = np.asarray(audio_signal, dtype=np.float64)
+    out = np.empty_like(sig)
     zi = np.zeros((sos.shape[0], 2), dtype=np.float64)
 
-    for start in range(0, num_samples, block_size):
-        end = min(start + block_size, num_samples)
-        block = audio_signal[start:end]
-        filtered_block, zi = signal.sosfilt(sos, block, zi=zi)
-        output_signal[start:end] = filtered_block
+    for start in range(0, len(sig), block_size):
+        end = min(start + block_size, len(sig))
+        out[start:end], zi = signal.sosfilt(sos, sig[start:end], zi=zi)
 
-    return output_signal
+    return out
 
-# 4. EKSTRAKSI WAVEFORM & SPEKTRUM FFT SEBELUM DIPROSES EQUALIZER
+# 4. GENERATOR SINYAL UJI TERDEGRADASI (NOISY INPUTS)
 
-def analyze_and_plot_signal(raw_sig, clean_sig, fs, title_prefix, save_fig_path):
+def degrade_audio(clean, fs, low_db, high_db, rumble_snr_db, seed=42):
     """
-    Menghitung metrik sinyal asli dan menyimpan grafik Waveform & Spektrum FFT.
+    Membentuk sinyal uji terdegradasi:
+    1) Sub-bass boost (<150 Hz) + treble cut (>2000 Hz) zero-phase, pita vokal 150-2000 Hz tetap 0 dB.
+    2) Low-frequency rumble (<180 Hz) deterministik.
     """
-    duration = len(raw_sig) / fs
-    dc_offset_before = np.mean(raw_sig)
-    dc_offset_after = np.mean(clean_sig)
-    rms_level = np.sqrt(np.mean(clean_sig**2))
+    lp_bass = signal.butter(4, 150.0, btype="lowpass", fs=fs, output="sos")
+    hp_treble = signal.butter(4, 2000.0, btype="highpass", fs=fs, output="sos")
+    muffled = (
+        clean
+        + (10.0 ** (low_db / 20.0) - 1.0) * signal.sosfiltfilt(lp_bass, clean)
+        + (10.0 ** (high_db / 20.0) - 1.0) * signal.sosfiltfilt(hp_treble, clean)
+    )
 
-    N_fft = len(clean_sig)
-    freqs = np.fft.rfftfreq(N_fft, d=1/fs)
-    window = np.hanning(N_fft)
+    rng = np.random.default_rng(seed)
+    sos_rumble = signal.butter(4, 180.0, btype="lowpass", fs=fs, output="sos")
+    rumble = signal.sosfilt(sos_rumble, rng.standard_normal(len(clean)))
 
-    fft_raw = 20 * np.log10(np.abs(np.fft.rfft(raw_sig * window)) / (N_fft / 2) + 1e-12)
-    fft_clean = 20 * np.log10(np.abs(np.fft.rfft(clean_sig * window)) / (N_fft / 2) + 1e-12)
+    p_clean = np.mean(clean ** 2)
+    rumble *= np.sqrt((p_clean / (10.0 ** (rumble_snr_db / 10.0))) / (np.mean(rumble ** 2) + 1e-12))
 
-    t = np.arange(len(raw_sig)) / fs
-    fig, axes = plt.subplots(2, 1, figsize=(10, 7))
+    degraded = muffled + rumble
+    peak = np.max(np.abs(degraded))
+    return degraded * (0.99 / peak) if peak > 0.99 else degraded
 
-    axes[0].plot(t, raw_sig, label='Sebelum DC Blocker', alpha=0.6, color='gray')
-    axes[0].plot(t, clean_sig, label='Sesudah DC Blocker (HPF 20 Hz)', alpha=0.8, color='#1f77b4')
-    axes[0].set_title(f"{title_prefix} - Waveform Domain Waktu (Durasi: {duration:.2f} s)")
-    axes[0].set_xlabel("Waktu (detik)")
-    axes[0].set_ylabel("Amplitudo (Normalized)")
-    axes[0].legend(loc="upper right")
-    axes[0].grid(True, alpha=0.3)
+# 5. ANALISIS & PLOT SPEKTRUM AWAL
 
-    axes[1].semilogx(freqs[1:], fft_raw[1:], label='Spektrum Sebelum DC Blocker', alpha=0.6, color='gray')
-    axes[1].semilogx(freqs[1:], fft_clean[1:], label='Spektrum Sesudah DC Blocker', alpha=0.9, color='#d62728')
-    axes[1].axvline(20, color='green', linestyle='--', label='Cut-off DC Blocker (20 Hz)')
-    axes[1].axvline(250, color='orange', linestyle=':', label='Crossover Low-Mid (250 Hz)')
-    axes[1].axvline(4000, color='purple', linestyle=':', label='Crossover Mid-High (4 kHz)')
-    axes[1].set_title(f"{title_prefix} - Spektrum Frekuensi Asli (fs = {fs} Hz)")
-    axes[1].set_xlabel("Frekuensi (Hz)")
-    axes[1].set_ylabel("Magnitudo (dBFS)")
-    axes[1].set_xlim([5, fs / 2])
-    axes[1].set_ylim([-110, 0])
-    axes[1].legend(loc="lower left", fontsize=8)
-    axes[1].grid(True, which="both", alpha=0.3)
+def analyze_and_plot_signal(raw_sig, clean_sig, fs, title_prefix="", save_fig_path=None):
+    """Menghitung metrik sinyal praproses dan menyimpan plot waveform + spektrum FFT."""
+    n = len(clean_sig)
+    block_size = SYSTEM_SPECS["block_size"]
+    rms_val = np.sqrt(np.mean(clean_sig ** 2))
+    rms_dbfs = 20.0 * np.log10(max(rms_val, 1e-12))
 
-    plt.tight_layout()
-    plt.savefig(save_fig_path, dpi=300)
-    plt.close()
+    freqs = np.fft.rfftfreq(n, 1.0 / fs)
+    mag = np.abs(np.fft.rfft(clean_sig * np.hanning(n)))
+    power = mag ** 2
+    total_power = np.sum(power[freqs >= 20.0]) + 1e-12
 
-    return {
-        "durasi_detik": round(duration, 2),
-        "jumlah_sampel": len(clean_sig),
-        "jumlah_blok_1024": int(np.ceil(len(clean_sig) / 1024)),
-        "dc_offset_awal": f"{dc_offset_before:.6f}",
-        "dc_offset_akhir": f"{dc_offset_after:.6f}",
-        "rms_dbfs": round(20 * np.log10(rms_level + 1e-12), 2)
+    e_low = np.sum(power[(freqs >= 20.0) & (freqs < 250.0)]) / total_power * 100.0
+    e_mid = np.sum(power[(freqs >= 250.0) & (freqs <= 4000.0)]) / total_power * 100.0
+    e_high = np.sum(power[freqs > 4000.0]) / total_power * 100.0
+
+    metrics = {
+        "durasi_s": round(n / fs, 2),
+        "jumlah_sampel": int(n),
+        "jumlah_blok": int(np.ceil(n / block_size)),
+        "dc_offset_awal": round(float(np.mean(raw_sig)), 6),
+        "dc_offset_akhir": round(float(np.mean(clean_sig)), 6),
+        "rms_dbfs": round(float(rms_dbfs), 2),
+        "energi_low_pct": round(float(e_low), 1),
+        "energi_mid_pct": round(float(e_mid), 1),
+        "energi_high_pct": round(float(e_high), 1),
     }
 
+    if save_fig_path is not None:
+        fig, axes = plt.subplots(2, 1, figsize=(9, 5.5))
+        t = np.arange(n) / fs
+        axes[0].plot(t, clean_sig, color="#1f77b4", linewidth=0.5)
+        axes[0].set_title(f"Waveform Praproses — {title_prefix}")
+        axes[0].set_xlabel("Waktu (detik)")
+        axes[0].set_ylabel("Amplitudo")
+        axes[0].set_ylim([-1.05, 1.05])
+        axes[0].grid(True, alpha=0.3)
 
-# 5. EKSEKUSI UTAMA UNTUK DATASET UJI KELOMPOK
+        mag_db = 20.0 * np.log10(mag[1:] / (n / 2.0) + 1e-12)
+        axes[1].semilogx(freqs[1:], mag_db, color="#2ca02c", linewidth=0.8)
+        axes[1].axvline(20, color="red", linestyle="--", linewidth=0.9, label="DC Blocker (20 Hz)")
+        axes[1].axvline(250, color="orange", linestyle=":", linewidth=0.9, label="Crossover 250 Hz")
+        axes[1].axvline(4000, color="purple", linestyle=":", linewidth=0.9, label="Crossover 4 kHz")
+        axes[1].set_title(f"Spektrum FFT (Hanning) — {title_prefix}")
+        axes[1].set_xlabel("Frekuensi (Hz)")
+        axes[1].set_ylabel("Magnitudo (dBFS)")
+        axes[1].set_xlim([5, fs / 2])
+        axes[1].set_ylim([-110, 0])
+        axes[1].legend(fontsize=8)
+        axes[1].grid(True, which="both", alpha=0.3)
+
+        plt.tight_layout()
+        plt.savefig(save_fig_path, dpi=300)
+        plt.close(fig)
+
+    return metrics
+
+# 6. EKSEKUSI BATCH PRAPROSES & EKSPOR DATASET PK-1
+
+def run_batch_preprocessing(dataset_dir=None, preprocessed_dir=None, noisy_dir=None):
+    """Menjalankan praproses penuh untuk seluruh dataset dan membangkitkan noisy_inputs."""
+    pre_out = Path(preprocessed_dir) if preprocessed_dir else ROOT_DIR / "evaluation" / "preprocessed"
+    noisy_out = Path(noisy_dir) if noisy_dir else ROOT_DIR / "evaluation" / "noisy_inputs"
+    pre_out.mkdir(parents=True, exist_ok=True)
+    noisy_out.mkdir(parents=True, exist_ok=True)
+
+    fs = SYSTEM_SPECS["fs"]
+    block_size = SYSTEM_SPECS["block_size"]
+    dc = SYSTEM_SPECS["dc_blocker"]
+
+    sos_dc, dc_info = design_dc_blocker(
+        fs=fs, f_pass=dc["f_pass"], f_stop=dc["f_stop"], rp=dc["rp"], as_=dc["as"], return_info=True
+    )
+
+    print("=== Verifikasi Desain DC Blocker (buttord) ===")
+    print(f"Orde: {dc_info['order']} ({dc_info['n_sos']} SOS) | f_-3dB (wn): {dc_info['f_3db_hz']} Hz")
+    print(f"Gain @ {dc['f_stop']} Hz: {dc_info['gain_stop_db']} dB (target <= -{dc['as']} dB)")
+    print(f"Gain @ {dc['f_pass']} Hz: {dc_info['gain_pass_db']} dB (target >= -{dc['rp']} dB)")
+    print("Koefisien SOS:")
+    print(sos_dc)
+    print()
+
+    items = discover_dataset_files(dataset_dir)
+    summary_rows = []
+
+    for i, item in enumerate(items):
+        split, label, path = item["split"], item["label"], item["path"]
+        raw_sig, _ = load_and_preprocess_audio(path, target_fs=fs, normalize=True)
+        clean_sig = process_dc_blocker_blockwise(raw_sig, sos_dc, block_size=block_size)
+
+        sf.write(pre_out / f"{label}_clean.wav", clean_sig, fs, subtype="PCM_16")
+        metrics = analyze_and_plot_signal(
+            raw_sig, clean_sig, fs, title_prefix=label, save_fig_path=pre_out / f"{label}_praproses.png"
+        )
+
+        if split in DEGRADE_PROFILES:
+            gl, gh, r_snr = DEGRADE_PROFILES[split]
+            noisy_sig = degrade_audio(clean_sig, fs, gl, gh, r_snr, seed=42 + i)
+            sf.write(noisy_out / f"{label}_noisy.wav", noisy_sig, fs, subtype="FLOAT")
+
+        row = {"split": split, "klip": label, "file_asal": path.name, **metrics}
+        summary_rows.append(row)
+        print(f"[OK] {label} -> Durasi: {metrics['durasi_s']}s | RMS: {metrics['rms_dbfs']} dBFS")
+
+    if summary_rows:
+        csv_path = pre_out / "ringkasan_praproses_pk1.csv"
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=summary_rows[0].keys())
+            writer.writeheader()
+            writer.writerows(summary_rows)
+        print(f"\nSelesai! {len(summary_rows)} file diproses. Ringkasan: {csv_path}")
+    else:
+        print("[PERINGATAN] Tidak ada file audio ditemukan di folder dataset/.")
+
+    return summary_rows
 
 if __name__ == "__main__":
-    os.makedirs("output_pk1", exist_ok=True)
-
-    # Sesuaikan nama file mentah di dalam folder raw_audio/
-    dataset_files = {
-        "Klip_1_Ucapan": "raw_audio/ucapan.wav",
-        "Klip_2_Musik":  "raw_audio/musik.wav"
-    }
-
-    sos_dc = design_dc_blocker(fs=SYSTEM_SPECS["fs"], fc=SYSTEM_SPECS["dc_blocker"]["f_pass"], order=4)
-    print(f"Koefisien SOS DC Blocker (2 tingkat biquad):\n{sos_dc}\n")
-
-    for label, filepath in dataset_files.items():
-        if os.path.exists(filepath):
-            raw_audio, fs = load_and_preprocess_audio(filepath, target_fs=48000)
-            clean_audio = process_dc_blocker_blockwise(raw_audio, sos_dc, block_size=1024)
-
-            out_wav = f"output_pk1/{label}_clean.wav"
-            sf.write(out_wav, clean_audio, fs, subtype='PCM_16')
-
-            out_png = f"output_pk1/{label}_analisis_awal.png"
-            stats = analyze_and_plot_signal(raw_audio, clean_audio, fs, label, out_png)
-
-            print(f"=== Hasil {label} ===")
-            for k, v in stats.items():
-                print(f"  {k}: {v}")
-            print(f"  File tersimpan: {out_wav} & {out_png}\n")
-        else:
-            print(f"[INFO] Letakkan file '{filepath}' di folder raw_audio/ terlebih dahulu.")
+    run_batch_preprocessing()

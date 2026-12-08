@@ -1,0 +1,7 @@
+split,klip,file_asal,durasi_s,jumlah_sampel,jumlah_blok,dc_offset_awal,dc_offset_akhir,rms_dbfs,energi_low_pct,energi_mid_pct,energi_high_pct
+dev,harvard_03,harvard_03.wav,30.01,1440329,1407,3.1e-05,0.0,-20.63,24.9,67.5,7.6
+dev,musik,musik.wav,17.78,853335,834,-0.000172,-2.4e-05,-12.56,76.5,14.3,9.1
+test,harvard_02,harvard_02.mp3,30.01,1440329,1407,8.9e-05,0.0,-18.84,33.6,60.6,5.8
+test,harvard_04,harvard_04.wav,30.01,1440329,1407,5e-06,0.0,-19.98,27.5,65.7,6.8
+test,musik_02,musik_02.wav,18.0,864214,844,-7e-06,-0.0,-26.32,0.0,61.8,38.2
+real_record,harvard_01,harvard_01.wav,29.02,1392751,1361,-2e-06,-2e-06,-21.71,24.5,72.1,3.4

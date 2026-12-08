@@ -1,0 +1,7 @@
+split,klip,mode,snr_in_db,snr_out_db,delta_snr_db
+dev,harvard_03,Sebelum EQ,9.34,-,-
+dev,musik,Sebelum EQ,9.08,-,-
+test,harvard_02,Sebelum EQ,7.77,-,-
+test,harvard_04,Sebelum EQ,7.95,-,-
+test,musik_02,Sebelum EQ,1.24,-,-
+real_record,harvard_01,Sebelum EQ,N/A,-,-
