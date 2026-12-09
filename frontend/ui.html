@@ -489,7 +489,7 @@ table.qtab tr.hl16 { background: rgba(255, 109, 109, .10); }
         <select class="fmt-sel" title="Format unduhan WAV">
           <option value="pcm16">WAV 16-bit</option>
           <option value="pcm24">WAV 24-bit</option>
-          <option value="float64">WAV Float64</option>
+          <option value="float64">WAV 64-bit</option>
         </select>
         <button class="save" type="button" disabled>Save</button>
       </div>
@@ -1189,13 +1189,10 @@ table.qtab tr.hl16 { background: rgba(255, 109, 109, .10); }
         const filename = match ? match[1] : `equalizer_${this.kind}.wav`;
         const blob = await res.blob();
         const blobUrl = URL.createObjectURL(blob);
-        // Gunakan parent document bila satu origin agar lolos sandbox iframe
-        let targetDoc = document;
-        try { if (window.parent && window.parent.document && window.parent.document.body) targetDoc = window.parent.document; } catch (e) {}
-        const a = targetDoc.createElement('a');
+        const a = document.createElement('a');
         a.href = blobUrl; a.download = filename; a.style.display = 'none';
-        targetDoc.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
       } catch (err) {
         this.el.status.textContent = 'Gagal unduh WAV: ' + err.message;
       } finally {

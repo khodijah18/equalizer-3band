@@ -104,6 +104,7 @@ def start_dsp_server(root_dir: Path, fb: PK2FilterBank) -> tuple[ThreadingHTTPSe
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Expose-Headers", "Content-Disposition")
             self.send_header("Cache-Control", "no-store")
 
         def _send_bytes(self, status: int, content_type: str, data: bytes, extra_headers: dict | None = None) -> None:
@@ -197,7 +198,9 @@ def start_dsp_server(root_dir: Path, fb: PK2FilterBank) -> tuple[ThreadingHTTPSe
                     state.put_output(cache_key, y_out, base_name)
 
                 wav_bytes, ext = export_wav_bytes(y_out, fmt=fmt, fs=FS)
-                safe_stem = "".join(c if (c.isalnum() or c in "-_") else "_" for c in base_name)[:48] or "audio"
+                raw_stem = base_name if src.split_tag != "upload" else Path(src.name).stem
+                safe_stem = "".join(c if (c.isascii() and (c.isalnum() or c in "-_")) else "_" for c in raw_stem)
+                safe_stem = "_".join(filter(None, safe_stem.split("_")))[:48] or "audio"
                 dl_name = f"{safe_stem}_{mode.upper()}_{precision}_{ext}"
                 self._send_bytes(
                     200,

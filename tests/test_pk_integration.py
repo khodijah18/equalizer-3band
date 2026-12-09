@@ -4,6 +4,7 @@ tests/test_pk_integration.py — Uji integrasi PK-1, PK-2, PK-3, dan Server API
 import json
 import math
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -109,6 +110,16 @@ def test_server_endpoints():
 
         dl = urllib.request.urlopen(base + "/download?source_id=demo&mode=fir&precision=float64&fmt=pcm16&gains=0,0,0").read()
         assert dl[:4] == b"RIFF"
+
+        # Uji unggah berkas dengan nama Unicode (misal huruf Vietnam/Mandarin) lalu unduh WAV 24-bit
+        wav_in, _ = export_wav_bytes(np.sin(2 * np.pi * 440 * np.arange(4800) / 48000) * 0.5, fmt="pcm16")
+        uni_name = urllib.parse.quote("Vietsub__ Nhiệt luyến tình câu - 《热恋情节》.wav")
+        up_req = urllib.request.Request(base + f"/upload?name={uni_name}", data=wav_in, method="POST")
+        up_meta = json.loads(urllib.request.urlopen(up_req).read().decode("utf-8"))
+        dl_resp = urllib.request.urlopen(base + f"/download?source_id={up_meta['source_id']}&mode=fir&precision=float64&fmt=pcm24&gains=0,0,0")
+        dl_wav = dl_resp.read()
+        assert dl_wav[:4] == b"RIFF"
+        assert "filename=" in (dl_resp.headers.get("Content-Disposition") or "")
 
         qa_req = urllib.request.Request(
             base + "/quant_audio",
