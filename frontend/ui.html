@@ -1,0 +1,1718 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Digital Audio Equalizer 3-Band · FIR vs IIR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --text: #dce6ff;
+  --muted: #7f93c4;
+  --navy: #14224b;
+  --navy-2: #101b3e;
+  --line: #2a3b72;
+  --wave-bg: #0a4a90;
+  --green: #2cff95;
+  --cyan: #19d9ff;
+  --orange: #ffae42;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; }
+body {
+  font-family: 'Nunito', 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  background: linear-gradient(180deg, #08407f 0%, #12306a 42%, #222657 100%);
+  padding: 14px 16px 28px;
+  min-height: 100vh;
+}
+button, select { font-family: inherit; }
+
+/* ---------- topbar ---------- */
+.topbar {
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+  margin: 0 auto 12px; max-width: 1700px;
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; white-space: nowrap; }
+.brand em { font-style: normal; color: var(--cyan); }
+.loader { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; flex: 1 1 360px; min-width: 0; }
+.fname { color: #9bb0e0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 80px; flex: 1 1 120px; }
+.fname.ok { color: var(--cyan); font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip {
+  background: rgba(10, 22, 58, .55); border: 1px solid rgba(120, 150, 230, .25);
+  padding: 3px 9px; border-radius: 99px; font-size: 11px; color: #a9bbea; white-space: nowrap;
+}
+.btn, .sel {
+  background: var(--navy); color: #fff; border: 1px solid rgba(130, 160, 240, .3);
+  padding: 7px 13px; border-radius: 10px; font-weight: 700; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover, .sel:hover { background: #1c2f65; }
+.btn-solid { background: #fff; color: #0c1634; border-color: #fff; }
+.btn-solid:hover { background: #e7edff; }
+.sel { max-width: 155px; text-overflow: ellipsis; }
+
+/* precision switcher row */
+.subbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; margin: 0 auto 12px; max-width: 1700px;
+  background: rgba(11, 27, 72, .62); border: 1px solid rgba(120, 150, 230, .22);
+  border-radius: 12px; padding: 7px 12px;
+}
+.prec-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.prec-label { font-size: 12px; font-weight: 800; color: #b8c9f5; }
+.seg { display: inline-flex; background: #0c1738; border-radius: 9px; padding: 3px; gap: 3px; border: 1px solid rgba(120, 150, 230, .2); }
+.seg button {
+  background: none; border: 0; color: #8ea3d6; font-size: 12px; font-weight: 700;
+  padding: 5px 11px; border-radius: 7px; cursor: pointer; transition: .15s;
+}
+.seg button:hover { color: #fff; }
+.seg button.active { background: var(--cyan); color: #091330; font-weight: 800; }
+.seg button.active.warn { background: #ff6b6b; color: #fff; }
+.prec-note { font-size: 12px; color: #cfe0ff; }
+.prec-note b.bad { color: #ff8b8b; }
+.prec-note b.ok { color: #46e08c; }
+.jump-btn {
+  background: rgba(25, 217, 255, .14); color: var(--cyan); border: 1px solid rgba(25, 217, 255, .35);
+  padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; text-decoration: none;
+}
+.jump-btn:hover { background: rgba(25, 217, 255, .24); }
+
+/* ---------- two pages: left FIR, right IIR ---------- */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; max-width: 1700px; margin: 0 auto; align-items: start; }
+@media (max-width: 1020px) { .split { grid-template-columns: 1fr; } }
+.panel { min-width: 0; display: flex; flex-direction: column; gap: 11px; position: relative; }
+.panel.fir { --accent: #19d9ff; }
+.panel.iir { --accent: #ffae42; }
+.panel.playing .play { box-shadow: 0 0 0 2px var(--accent); }
+
+.ptool { display: flex; align-items: center; gap: 10px; height: 36px; }
+.pill {
+  display: flex; align-items: center; gap: 8px; background: #0b2252; padding: 7px 13px;
+  border-radius: 10px; font-weight: 800; font-size: 13px; color: #fff; white-space: nowrap;
+}
+.ptag { font-size: 12px; color: #b9c8f2; display: flex; gap: 8px; align-items: baseline; min-width: 0; flex: 1; overflow: hidden; }
+.ptag .kind { font-size: 16px; letter-spacing: .5px; color: var(--accent); font-weight: 800; }
+.ptag .kdesc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reset {
+  display: flex; gap: 5px; align-items: center; background: none; border: 0; color: #e8eeff;
+  font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 6px 8px; border-radius: 8px; white-space: nowrap;
+}
+.reset:hover { background: rgba(255, 255, 255, .1); }
+
+/* ---------- waveform ---------- */
+.wave {
+  position: relative; background: var(--wave-bg); border-radius: 6px;
+  border-left: 7px solid var(--cyan); border-right: 7px solid var(--cyan);
+  padding: 6px 0 0;
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, .18);
+}
+.wtitle { text-align: center; color: #2db3e9; font-size: 11.5px; font-weight: 700; height: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 12px; }
+.wcanvas { position: relative; height: 108px; cursor: pointer; touch-action: none; user-select: none; }
+.wcv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.wcv.played { clip-path: inset(0 100% 0 0); }
+.ph { position: absolute; top: 0; bottom: 0; left: 0; width: 0; border-left: 2px solid #fff; pointer-events: none; display: none; }
+.phl {
+  position: absolute; top: -8px; left: 0; transform: translateX(-50%); background: #fff; color: #0b1636;
+  font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 99px; white-space: nowrap;
+}
+.wtimes { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px 5px; font-size: 10.5px; font-weight: 700; color: var(--cyan); }
+.tmid { color: #cfe6ff; }
+.wempty { position: absolute; inset: 24px 0 24px; display: grid; place-items: center; color: #8fc4ee; font-size: 13px; pointer-events: none; }
+.wave.loaded .wempty { display: none; }
+
+/* ---------- equalizer box ---------- */
+.eq { background: var(--navy); border-radius: 14px; padding: 6px 4px 14px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 3px 4px; padding: 7px 14px 9px; border-bottom: 1px solid #1d2d5d; }
+.tab {
+  background: none; border: 0; color: var(--muted); font-size: 12px; font-weight: 600; padding: 4px 8px;
+  cursor: pointer; border-radius: 6px; white-space: nowrap;
+}
+.tab:hover { color: #fff; }
+.tab.active { color: #fff; font-weight: 800; }
+.eqbody { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 24px; padding: 14px 14px 4px; }
+.bands { display: flex; gap: 24px; padding: 0 6px; }
+.band { display: flex; flex-direction: column; align-items: center; width: 72px; }
+.band .val { font-size: 12px; font-weight: 800; color: #fff; background: #0c1738; border-radius: 99px; padding: 2px 8px; margin-bottom: 6px; min-width: 60px; text-align: center; }
+.band .lab { margin-top: 6px; font-weight: 800; font-size: 13.5px; color: #fff; }
+.band .sub { font-size: 10.5px; color: #9fb3e3; text-align: center; }
+
+.vslider { position: relative; width: 38px; height: 186px; margin: 11px 0; cursor: pointer; touch-action: none; outline: none; user-select: none; }
+.vslider .rail { position: absolute; left: 50%; top: 0; bottom: 0; width: 6px; margin-left: -3px; border-radius: 3px; background: #2b3b6e; }
+.vslider .mid { position: absolute; left: 3px; right: 3px; top: 50%; height: 1px; background: #5a6faa; opacity: .7; }
+.vslider .fill { position: absolute; left: 50%; width: 6px; margin-left: -3px; background: var(--accent); border-radius: 3px; opacity: .85; bottom: 50%; height: 0; }
+.vslider .knob {
+  position: absolute; left: 50%; width: 26px; height: 26px; margin: 0 0 -13px -13px; bottom: 50%;
+  background: #fff; border-radius: 50%; box-shadow: 0 2px 6px rgba(0, 0, 0, .45);
+  transition: transform .12s;
+}
+.vslider:hover .knob { transform: scale(1.08); }
+.vslider:focus-visible .knob { box-shadow: 0 0 0 3px var(--accent), 0 2px 6px rgba(0, 0, 0, .45); }
+.vslider.drag .knob { transform: scale(1.15); }
+
+.graphs { flex: 1 1 280px; min-width: 250px; max-width: 520px; }
+.gcap { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #8ea3d6; margin: 2px 2px 3px; font-weight: 700; gap: 8px; }
+.gcap:not(:first-child) { margin-top: 8px; }
+.lg { margin-left: 6px; font-weight: 600; }
+.lg::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.l-before::before { background: #9aa8cc; }
+.l-after::before { background: var(--accent); }
+.l-ref::before { background: transparent; border: 1.5px dashed #b9c8f2; }
+.live-f { color: var(--accent); font-weight: 800; font-size: 10.5px; }
+.graphs canvas { display: block; width: 100%; background: var(--navy-2); border-radius: 8px; }
+.spcv { height: 130px; }
+.rscv { height: 102px; }
+
+/* ---------- latency stats ---------- */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.stat { background: var(--navy); border-radius: 12px; padding: 8px 11px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.stat span { font-size: 10.5px; color: #8ea3d6; font-weight: 700; }
+.stat b { font-size: 14.5px; color: #fff; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat small { font-size: 10px; color: #8ea3d6; min-height: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat.wide { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 10px; padding: 6px 12px; }
+.stat.wide b { font-size: 12.5px; font-weight: 700; color: #cfdcff; }
+.stat.total small.ok { color: #46e08c; font-weight: 800; }
+.stat.total small.bad { color: #ff6d6d; font-weight: 800; }
+@media (max-width: 1250px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- bottom ---------- */
+.bottom { display: flex; align-items: center; gap: 10px; }
+.play {
+  width: 78px; height: 48px; border-radius: 12px; border: 0; background: var(--navy); color: #fff; cursor: pointer;
+  display: grid; place-items: center; transition: background .15s; flex-shrink: 0;
+}
+.play:hover:not(:disabled) { background: #1d3068; }
+.play:disabled, .save:disabled { opacity: .45; cursor: not-allowed; }
+.status { flex: 1; font-size: 12px; color: #a9bbea; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmt-sel {
+  background: var(--navy); color: #fff; border: 1px solid rgba(130, 160, 240, .22);
+  border-radius: 12px; padding: 12px 12px; font-weight: 800; font-size: 12.5px; cursor: pointer;
+}
+.save { background: #fff; color: #0a1330; border: 0; border-radius: 14px; font-weight: 800; font-size: 14.5px; padding: 12px 30px; cursor: pointer; flex-shrink: 0; }
+.save:hover:not(:disabled) { background: #e6ecff; }
+
+/* ---------- quantization & PK-1/PK-2 analysis section ---------- */
+.qsec { max-width: 1700px; margin: 22px auto 0; display: flex; flex-direction: column; gap: 14px; }
+.qhead {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--navy); border-radius: 14px; padding: 12px 16px; border: 1px solid rgba(120, 150, 230, .2);
+}
+.qhead h2 { margin: 0; font-size: 16.5px; font-weight: 800; color: #fff; }
+.qhead p { margin: 2px 0 0; font-size: 12px; color: #9bb0e0; }
+.qcards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 1020px) { .qcards { grid-template-columns: 1fr; } }
+.qcard { background: var(--navy); border-radius: 14px; padding: 12px 14px; border: 1px solid rgba(120, 150, 230, .18); }
+.qcard h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+.qcard p { margin: 0; font-size: 12px; color: #b8c9f5; line-height: 1.5; }
+.badge { padding: 2px 8px; border-radius: 99px; font-size: 10.5px; font-weight: 800; }
+.badge.ok { background: rgba(70, 224, 140, .16); color: #46e08c; }
+.badge.bad { background: rgba(255, 109, 109, .18); color: #ff8b8b; }
+.badge.info { background: rgba(25, 217, 255, .16); color: var(--cyan); }
+
+.qgrid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+@media (max-width: 1100px) { .qgrid2 { grid-template-columns: 1fr; } }
+.qbox { background: var(--navy); border-radius: 14px; padding: 12px 14px; border: 1px solid rgba(120, 150, 230, .18); }
+.qbox-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.qbox-title { font-size: 13.5px; font-weight: 800; color: #fff; }
+.qbox-sub { font-size: 11px; color: #8ea3d6; }
+.zgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+@media (max-width: 720px) { .zgrid { grid-template-columns: 1fr; } }
+.zitem { background: var(--navy-2); border-radius: 10px; padding: 6px; }
+.zlab { font-size: 11px; font-weight: 800; text-align: center; color: #cfe0ff; margin-bottom: 4px; }
+.zcv { width: 100%; height: 170px; display: block; }
+.qmag-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+@media (max-width: 720px) { .qmag-grid { grid-template-columns: 1fr; } }
+.qmag-cv { width: 100%; height: 170px; display: block; background: var(--navy-2); border-radius: 10px; }
+.recon-cv { width: 100%; height: 140px; display: block; background: var(--navy-2); border-radius: 10px; margin-top: 8px; }
+
+.qtables { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 1100px) { .qtables { grid-template-columns: 1fr; } }
+.tbl-wrap { overflow-x: auto; }
+table.qtab { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+table.qtab th, table.qtab td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #1d2d5d; white-space: nowrap; }
+table.qtab th { color: #8ea3d6; font-weight: 800; font-size: 11px; }
+table.qtab tr.hl { background: rgba(25, 217, 255, .10); }
+table.qtab tr.hl16 { background: rgba(255, 109, 109, .10); }
+.pk1-bar {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  background: var(--navy); border-radius: 12px; padding: 9px 14px; font-size: 12px; color: #b9c8f2;
+  border: 1px solid rgba(120, 150, 230, .18);
+}
+.pk1-bar b { color: #fff; }
+.qaudio-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 14px; }
+@media (max-width: 1100px) { .qaudio-grid { grid-template-columns: 1fr; } }
+.qspec-cv { width: 100%; height: 165px; display: block; background: var(--navy-2); border-radius: 10px; }
+.qerr-cv { width: 100%; height: 112px; display: block; background: var(--navy-2); border-radius: 10px; margin-top: 8px; }
+.qa-live-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.qa-pill { background: var(--navy-2); border: 1px solid rgba(120,150,230,.2); border-radius: 10px; padding: 7px 11px; flex: 1 1 160px; }
+.qa-pill span { display: block; font-size: 10.5px; color: #8ea3d6; font-weight: 700; }
+.qa-pill b { font-size: 13.5px; color: #fff; font-weight: 800; }
+
+/* ---------- drag & drop ---------- */
+.dropveil {
+  position: fixed; inset: 0; background: rgba(8, 24, 70, .88); display: none; place-items: center;
+  font-size: 26px; font-weight: 800; z-index: 20; border: 3px dashed var(--cyan);
+}
+.dropveil.on { display: grid; }
+</style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>Digital Audio Equalizer <em>3-Band</em></span>
+    </div>
+
+    <div class="loader">
+      <label class="btn btn-solid" for="file">Unggah audio</label>
+      <input type="file" id="file" accept="audio/*,.wav,.mp3,.aac,.m4a,.ogg,.flac" hidden>
+      <button class="btn" id="demo" type="button">Sinyal demo</button>
+      <select class="sel" id="dataset-sel" title="Muat klip dataset PK-1 (equalizer-3band)">
+        <option value="">Dataset PK-1…</option>
+      </select>
+      <span class="fname" id="fname">Memuat mesin DSP Python…</span>
+    </div>
+
+    <div class="chips">
+      <span class="chip">fs = 48 kHz</span>
+      <span class="chip">Blok = 1024 sampel</span>
+      <span class="chip">DC blocker: IIR HPF orde 4</span>
+      <span class="chip">Low &lt; 250 Hz · Mid 250 Hz – 4 kHz · High &gt; 4 kHz</span>
+    </div>
+  </header>
+
+  <div class="subbar">
+    <div class="prec-group">
+      <span class="prec-label">Presisi Koefisien (PK-2):</span>
+      <div class="seg" id="prec-seg">
+        <button type="button" data-prec="float64" class="active">64-bit (Float64)</button>
+        <button type="button" data-prec="float32">32-bit (Float32)</button>
+        <button type="button" data-prec="float16">16-bit (Float16)</button>
+      </div>
+      <span class="prec-note" id="prec-note">Referensi presisi ganda: <b class="ok">FIR &amp; IIR Memenuhi Rp ≤ 1 dB, As ≥ 40 dB</b></span>
+    </div>
+    <button class="jump-btn" id="jump-quant" type="button">Analisis Kuantisasi 16-bit vs 64-bit ↓</button>
+  </div>
+
+  <main class="split" id="split"></main>
+
+  <!-- ==================== ANALISIS KUANTISASI 16-BIT VS 64-BIT (PK-2) ==================== -->
+  <section class="qsec" id="quant-section">
+    <div class="qhead">
+      <div>
+        <h2>Analisis Kuantisasi Koefisien 16-bit (Float16) vs 64-bit (Float64) &amp; Kestabilan Pole-Zero (PK-2)</h2>
+        <p>Evaluasi presisi terhingga langsung dari mesin Python PK-2 (dengan redistribusi gain SOS) · klik tombol presisi di atas untuk menguji langsung pada audio &amp; spektrum</p>
+      </div>
+      <div class="seg" id="prec-seg-2">
+        <button type="button" data-prec="float64" class="active">Uji 64-bit</button>
+        <button type="button" data-prec="float32">Uji 32-bit</button>
+        <button type="button" data-prec="float16">Uji 16-bit</button>
+      </div>
+    </div>
+
+    <div class="pk1-bar" id="pk1-bar">
+      <span>PK-1 Pra-pemrosesan:</span> <b id="pk1-info">—</b>
+    </div>
+
+    <div class="qbox" id="qa-box">
+      <div class="qbox-head">
+        <div>
+          <div class="qbox-title">Dampak Kuantisasi 16-bit vs 64-bit pada Audio yang Diunggah — <span id="qa-title" style="color:var(--cyan);">Memuat…</span></div>
+          <div class="qbox-sub">Dihitung langsung dari lagu aktif &amp; posisi slider FIR/IIR saat ini (SQNR, klip, spektrum Welch, serta galat blok live)</div>
+        </div>
+        <span class="badge info" id="qa-gains-tag">FIR [0,0,0] · IIR [0,0,0]</span>
+      </div>
+      <div class="qaudio-grid">
+        <div>
+          <div class="tbl-wrap"><table class="qtab" id="tbl-qaudio"></table></div>
+          <div class="qa-live-row">
+            <div class="qa-pill"><span>Blok Aktif Saat Putar</span><b id="qa-live-blk">Blok #1 / —</b></div>
+            <div class="qa-pill"><span>Galat Kuantisasi FIR (Live)</span><b id="qa-live-fir" style="color:var(--cyan);">—</b></div>
+            <div class="qa-pill"><span>Galat Kuantisasi IIR (Live)</span><b id="qa-live-iir" style="color:#ff8b8b;">—</b></div>
+          </div>
+        </div>
+        <div>
+          <div class="qbox-head" style="margin-bottom:4px;">
+            <div class="qbox-title" style="font-size:12px;">Spektrum Audio Aktif (Welch): <span style="color:#9aa8cc">— Asli</span> · <span style="color:#19d9ff">— FIR 64/16</span> · <span style="color:#ffae42">— IIR 64-bit</span> · <span style="color:#ff6b6b">⋯ IIR 16-bit</span></div>
+          </div>
+          <canvas class="qspec-cv" id="qa-spec-cv"></canvas>
+          <div class="qbox-head" style="margin-top:8px;margin-bottom:4px;">
+            <div class="qbox-title" style="font-size:12px;">Profil Galat Kuantisasi |y₆₄ − y₁₆| per Blok Sepanjang Lagu (dBFS): <span style="color:#19d9ff">— FIR</span> · <span style="color:#ff8b8b">— IIR</span></div>
+          </div>
+          <canvas class="qerr-cv" id="qa-err-cv"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="qcards" id="qcards"></div>
+
+    <div class="qgrid2">
+      <div class="qbox">
+        <div class="qbox-head">
+          <div>
+            <div class="qbox-title">Peta Kutub Bidang-Z (Zoom Daerah Kutub IIR vs Lingkaran Satuan |z| = 1)</div>
+            <div class="qbox-sub">FIR: seluruh kutub tetap di z = 0 (stabil tanpa syarat) · IIR: <span style="color:#19d9ff">× Float64</span> &nbsp;<span style="color:#46e08c">+ Float32</span> &nbsp;<span style="color:#ff8b8b">○ Float16</span></div>
+          </div>
+        </div>
+        <div class="zgrid">
+          <div class="zitem"><div class="zlab">Bass (LPF 250 Hz · 21 SOS)</div><canvas class="zcv" id="zcv-Bass"></canvas></div>
+          <div class="zitem"><div class="zlab">Mid (BPF 250–4000 Hz · 81 SOS)</div><canvas class="zcv" id="zcv-Mid"></canvas></div>
+          <div class="zitem"><div class="zlab">Treble (HPF 4000 Hz · 43 SOS)</div><canvas class="zcv" id="zcv-Treble"></canvas></div>
+        </div>
+      </div>
+
+      <div class="qbox">
+        <div class="qbox-head">
+          <div>
+            <div class="qbox-title">Dampak Kuantisasi terhadap Respons Magnitudo IIR (dB)</div>
+            <div class="qbox-sub"><span style="color:#19d9ff">— Float64</span> &nbsp;<span style="color:#46e08c">-- Float32</span> &nbsp;<span style="color:#ff8b8b">⋯ Float16 (gagal ripple/redaman)</span></div>
+          </div>
+        </div>
+        <div class="qmag-grid">
+          <div><div class="zlab">Bass</div><canvas class="qmag-cv" id="mcv-Bass"></canvas></div>
+          <div><div class="zlab">Mid</div><canvas class="qmag-cv" id="mcv-Mid"></canvas></div>
+          <div><div class="zlab">Treble</div><canvas class="qmag-cv" id="mcv-Treble"></canvas></div>
+        </div>
+        <div class="qbox-head" style="margin-top:10px;margin-bottom:4px;">
+          <div class="qbox-title" style="font-size:12px;">Rekonstruksi Unity Gain 0 dB (H_B + H_M + H_T): <span style="color:#19d9ff">— FIR 64-bit</span> · <span style="color:#ffae42">— IIR 64-bit</span> · <span style="color:#ff8b8b">⋯ IIR 16-bit</span></div>
+        </div>
+        <canvas class="recon-cv" id="recon-cv"></canvas>
+      </div>
+    </div>
+
+    <div class="qtables">
+      <div class="qbox">
+        <div class="qbox-head">
+          <div class="qbox-title">Tabel Kutub IIR &amp; Pergeseran Kutub (Float64 vs Float32 vs Float16)</div>
+          <div class="qbox-sub">Target kestabilan BIBO: max |p| &lt; 1</div>
+        </div>
+        <div class="tbl-wrap"><table class="qtab" id="tbl-poles"></table></div>
+        <div class="qbox-head" style="margin-top:12px;">
+          <div class="qbox-title" style="font-size:12.5px;">Underflow Pembilang SOS Sebelum vs Sesudah Redistribusi Gain</div>
+        </div>
+        <div class="tbl-wrap"><table class="qtab" id="tbl-underflow"></table></div>
+      </div>
+
+      <div class="qbox">
+        <div class="qbox-head">
+          <div class="qbox-title">Evaluasi Ripple &amp; Redaman: 64-bit vs 32-bit vs 16-bit (FIR &amp; IIR)</div>
+          <div class="qbox-sub">Kriteria lulus: Ripple ≤ 1 dB, Redaman ≥ 40 dB, Passband ∈ [−1, +1] dB</div>
+        </div>
+        <div class="tbl-wrap"><table class="qtab" id="tbl-mag"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="dropveil" id="dropveil">Lepaskan berkas audio di sini</div>
+
+  <!-- Template satu halaman (FIR di kiri, IIR di kanan) -->
+  <template id="panel-tpl">
+    <section class="panel">
+      <div class="ptool">
+        <div class="pill">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span>Equalizer</span>
+        </div>
+        <div class="ptag"><b class="kind"></b><span class="kdesc"></span></div>
+        <button class="reset" type="button" title="Kembalikan semua slider ke 0 dB">
+          <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Reset
+        </button>
+      </div>
+
+      <div class="wave">
+        <div class="wtitle"></div>
+        <div class="wcanvas">
+          <canvas class="wcv base"></canvas>
+          <canvas class="wcv played"></canvas>
+          <div class="ph"><span class="phl">00:00.0</span></div>
+        </div>
+        <div class="wtimes"><span class="t0">00:00.0</span><span class="tmid"></span><span class="t1">00:00.0</span></div>
+        <div class="wempty">Unggah audio atau pilih sinyal demo untuk memulai</div>
+      </div>
+
+      <div class="eq">
+        <div class="tabs"></div>
+        <div class="eqbody">
+          <div class="bands">
+            <div class="band" data-i="0">
+              <div class="val">0,0 dB</div>
+              <div class="vslider" role="slider" tabindex="0" aria-label="Low" aria-valuemin="-12" aria-valuemax="12" aria-valuenow="0">
+                <div class="rail"></div><div class="mid"></div><div class="fill"></div><div class="knob"></div>
+              </div>
+              <div class="lab">Low</div><div class="sub">&lt; 250 Hz</div>
+            </div>
+            <div class="band" data-i="1">
+              <div class="val">0,0 dB</div>
+              <div class="vslider" role="slider" tabindex="0" aria-label="Mid" aria-valuemin="-12" aria-valuemax="12" aria-valuenow="0">
+                <div class="rail"></div><div class="mid"></div><div class="fill"></div><div class="knob"></div>
+              </div>
+              <div class="lab">Mid</div><div class="sub">250 Hz – 4 kHz</div>
+            </div>
+            <div class="band" data-i="2">
+              <div class="val">0,0 dB</div>
+              <div class="vslider" role="slider" tabindex="0" aria-label="High" aria-valuemin="-12" aria-valuemax="12" aria-valuenow="0">
+                <div class="rail"></div><div class="mid"></div><div class="fill"></div><div class="knob"></div>
+              </div>
+              <div class="lab">High</div><div class="sub">&gt; 4 kHz</div>
+            </div>
+          </div>
+          <div class="graphs">
+            <div class="gcap">
+              <span>Spektrum <span class="lg l-before">sebelum</span> <span class="lg l-after">sesudah</span></span>
+              <span class="live-f">—</span>
+            </div>
+            <canvas class="spcv"></canvas>
+            <div class="gcap">
+              <span>Respons filter (dB) <span class="lg l-ref ref-lg" style="display:none">64-bit ref</span></span>
+              <span class="prec-badge" style="color:#9fb3e3;font-size:10.5px;">Float64</span>
+            </div>
+            <canvas class="rscv"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span>Buffering blok</span><b class="s-buf">21,33 ms</b><small class="s-bufx">1024 sampel @ 48 kHz</small></div>
+        <div class="stat"><span>Group delay</span><b class="s-gd">—</b><small class="s-gdx"></small></div>
+        <div class="stat"><span>Komputasi / blok</span><b class="s-comp">—</b><small class="s-compx"></small></div>
+        <div class="stat total"><span>Latensi total</span><b class="s-tot">—</b><small class="s-ok"></small></div>
+        <div class="stat wide"><span>Beban perkalian</span><b class="s-mac"></b></div>
+      </div>
+
+      <div class="bottom">
+        <button class="play" type="button" aria-label="Putar / jeda" disabled></button>
+        <div class="status"></div>
+        <select class="fmt-sel" title="Format unduhan WAV">
+          <option value="pcm16">WAV 16-bit</option>
+          <option value="pcm24">WAV 24-bit</option>
+          <option value="float64">WAV Float64</option>
+        </select>
+        <button class="save" type="button" disabled>Save</button>
+      </div>
+    </section>
+  </template>
+
+<script>
+(function () {
+  'use strict';
+  const API_BASE = '__API_BASE__';
+  const FS = 48000;
+  const BLOCK = 1024;
+  const GAIN_MIN = -12, GAIN_MAX = 12;
+  const PRESETS = [
+    ['Default', [0, 0, 0]],
+    ['Full bass', [9, 0, 0]],
+    ['Full treble', [0, 0, 9]],
+    ['Full bass treble', [7, -2, 7]],
+    ['Vocal', [-4, 5, 1]],
+    ['Laptop speakers', [6, 2, 4]],
+    ['Party', [6, -1, 6]],
+    ['Pop', [-1, 3, 3]],
+    ['Rock', [5, -3, 5]],
+    ['Reggae', [6, -1, 2]]
+  ];
+
+  const PLAY_SVG = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M7 4.5v15l13-7.5z" fill="#fff"/></svg>';
+  const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z" fill="#fff"/></svg>';
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const fmtTime = (s) => {
+    s = Math.max(0, s);
+    const m = Math.floor(s / 60), r = s - m * 60;
+    return String(m).padStart(2, '0') + ':' + (r < 10 ? '0' : '') + r.toFixed(1);
+  };
+  const fmtDb = (v) => (v > 0 ? '+' : '') + v.toFixed(1).replace('.', ',') + ' dB';
+  const fmtMs = (v) => v.toFixed(2).replace('.', ',') + ' ms';
+
+  function fit(c) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = c.clientWidth, h = c.clientHeight;
+    if (w <= 0 || h <= 0) return null;
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { g, w, h };
+  }
+
+  /* ------------------------------------------------ Fast Radix-2 FFT (2048) */
+  class FFT {
+    constructor(n) {
+      this.n = n;
+      this.cos = new Float64Array(n / 2);
+      this.sin = new Float64Array(n / 2);
+      for (let i = 0; i < n / 2; i++) {
+        this.cos[i] = Math.cos(2 * Math.PI * i / n);
+        this.sin[i] = Math.sin(2 * Math.PI * i / n);
+      }
+      this.rev = new Uint32Array(n);
+      const bits = Math.log2(n) | 0;
+      for (let i = 0; i < n; i++) {
+        let r = 0;
+        for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b);
+        this.rev[i] = r;
+      }
+    }
+    forward(re, im) {
+      const n = this.n, rev = this.rev, cs = this.cos, sn = this.sin;
+      for (let i = 0; i < n; i++) {
+        const j = rev[i];
+        if (j > i) {
+          let t = re[i]; re[i] = re[j]; re[j] = t;
+          t = im[i]; im[i] = im[j]; im[j] = t;
+        }
+      }
+      for (let size = 2; size <= n; size <<= 1) {
+        const half = size >> 1, step = n / size;
+        for (let i = 0; i < n; i += size) {
+          for (let j = 0, k = 0; j < half; j++, k += step) {
+            const wr = cs[k], wi = -sn[k];
+            const a = i + j, b = a + half;
+            const tr = re[b] * wr - im[b] * wi;
+            const ti = re[b] * wi + im[b] * wr;
+            re[b] = re[a] - tr; im[b] = im[a] - ti;
+            re[a] += tr; im[a] += ti;
+          }
+        }
+      }
+    }
+  }
+  const specFFT = new FFT(2048);
+  const specWin = new Float64Array(2048);
+  for (let i = 0; i < 2048; i++) specWin[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / 2047);
+
+  /* --------------------------------------------------- Global State & Audio */
+  const T = {
+    ctx: null,
+    src: null,          // metadata dari Python PK-1
+    cleanPcm: null,     // Float32Array sinyal bersih 48 kHz dari Python
+    rfFreqs: null,
+    quant: null,
+    quantAudio: null,   // metrik kuantisasi dinamis pada audio aktif
+    qaSeq: 0,
+    qaTimer: null,
+    lastQaBlk: -1,
+    precision: 'float64',
+    pos: 0,             // posisi sampel saat jeda / offset start
+    playStartTime: 0,
+    playStartSample: 0,
+    active: null,
+    seeking: false,
+  };
+  const panels = [];
+
+  function ensureCtx() {
+    if (T.ctx) return T.ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { T.ctx = new AC({ sampleRate: FS, latencyHint: 'interactive' }); }
+    catch (e) { T.ctx = new AC(); }
+    return T.ctx;
+  }
+
+  function currentSample() {
+    if (!T.src) return 0;
+    if (T.active && T.active.playing && T.ctx) {
+      const elapsed = Math.max(0, T.ctx.currentTime - T.playStartTime);
+      return clamp(Math.floor(T.playStartSample + elapsed * FS), 0, T.src.length);
+    }
+    return clamp(T.pos, 0, T.src.length);
+  }
+
+  function makeSlider(el, onInput) {
+    const knob = el.querySelector('.knob'), fill = el.querySelector('.fill');
+    let value = 0;
+    function render() {
+      const f = (value - GAIN_MIN) / (GAIN_MAX - GAIN_MIN);
+      knob.style.bottom = (f * 100) + '%';
+      if (value >= 0) { fill.style.bottom = '50%'; fill.style.height = ((f - 0.5) * 100) + '%'; }
+      else { fill.style.bottom = (f * 100) + '%'; fill.style.height = ((0.5 - f) * 100) + '%'; }
+      el.setAttribute('aria-valuenow', value);
+      el.setAttribute('aria-valuetext', fmtDb(value));
+    }
+    function fromY(y) {
+      const r = el.getBoundingClientRect();
+      const f = clamp(1 - (y - r.top) / r.height, 0, 1);
+      return Math.round((GAIN_MIN + f * (GAIN_MAX - GAIN_MIN)) * 2) / 2;
+    }
+    function user(v) { v = clamp(v, GAIN_MIN, GAIN_MAX); if (v !== value) { value = v; render(); onInput(v); } }
+    el.addEventListener('pointerdown', (e) => {
+      el.setPointerCapture(e.pointerId); el.classList.add('drag'); user(fromY(e.clientY)); e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => { if (el.classList.contains('drag')) user(fromY(e.clientY)); });
+    const end = () => el.classList.remove('drag');
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('dblclick', () => user(0));
+    el.addEventListener('keydown', (e) => {
+      const st = e.shiftKey ? 3 : 0.5;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { user(value + st); e.preventDefault(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { user(value - st); e.preventDefault(); }
+      else if (e.key === 'Home' || e.key === '0') { user(0); e.preventDefault(); }
+    });
+    render();
+    return { set(v) { value = clamp(v, GAIN_MIN, GAIN_MAX); render(); }, get: () => value };
+  }
+
+  /* --------------------------------------------------- Binary Process Parser */
+  function parseProcessResponse(buf) {
+    const dv = new DataView(buf);
+    const hdrLen = dv.getUint32(0, true);
+    const hdrText = new TextDecoder().decode(new Uint8Array(buf, 4, hdrLen));
+    const hdr = JSON.parse(hdrText);
+    let off = 4 + hdrLen;
+    const takeF32 = (count) => {
+      const arr = new Float32Array(buf, off, count);
+      off += count * 4;
+      return arr;
+    };
+    const yOut = takeF32(hdr.lengths.y);
+    const compMs = takeF32(hdr.lengths.blocks);
+    const gdMs = takeF32(hdr.lengths.blocks);
+    const totalMs = takeF32(hdr.lengths.blocks);
+    const fDomHz = takeF32(hdr.lengths.blocks);
+    const respActive = takeF32(hdr.lengths.resp);
+    const respRef64 = takeF32(hdr.lengths.resp);
+    return { hdr, yOut, compMs, gdMs, totalMs, fDomHz, respActive, respRef64 };
+  }
+
+  /* ------------------------------------------------------------------- Panel */
+  class Panel {
+    constructor(kind) {
+      this.kind = kind;
+      this.gainsDb = [0, 0, 0];
+      this.proc = null;         // hasil pemrosesan blok Python saat ini
+      this.audioBuf = null;
+      this.srcNode = null;
+      this.gainNode = null;
+      this.playing = false;
+      this.reqSeq = 0;
+      this.debounceTimer = null;
+      this.sIn = new Float32Array(1024).fill(-120);
+      this.sOut = new Float32Array(1024).fill(-120);
+      this.dirty = true;
+      this.lastBlockShown = -1;
+
+      const tpl = document.getElementById('panel-tpl').content.firstElementChild.cloneNode(true);
+      this.root = tpl; tpl.classList.add(kind);
+      const q = (s) => tpl.querySelector(s);
+      this.el = {
+        kind: q('.kind'), kdesc: q('.kdesc'), reset: q('.reset'), wave: q('.wave'), wtitle: q('.wtitle'),
+        wcanvas: q('.wcanvas'), base: q('.wcv.base'), played: q('.wcv.played'), ph: q('.ph'), phl: q('.phl'),
+        t0: q('.t0'), tmid: q('.tmid'), t1: q('.t1'), tabs: q('.tabs'), sp: q('.spcv'), rs: q('.rscv'),
+        liveF: q('.live-f'), refLg: q('.ref-lg'), precBadge: q('.prec-badge'),
+        sBuf: q('.s-buf'), sBufx: q('.s-bufx'), sGd: q('.s-gd'), sGdx: q('.s-gdx'),
+        sComp: q('.s-comp'), sCompx: q('.s-compx'), sTot: q('.s-tot'), sOk: q('.s-ok'), sMac: q('.s-mac'),
+        play: q('.play'), status: q('.status'), fmtSel: q('.fmt-sel'), save: q('.save')
+      };
+
+      this.el.kind.textContent = kind.toUpperCase();
+      this.el.play.innerHTML = PLAY_SVG;
+      this.sliders = [...tpl.querySelectorAll('.band')].map((b, i) =>
+        makeSlider(b.querySelector('.vslider'), (v) => {
+          const g = this.gainsDb.slice(); g[i] = v;
+          this.setGains(g, true);
+        }));
+      this.valEls = [...tpl.querySelectorAll('.band .val')];
+      this.tabEls = PRESETS.map(([name, g]) => {
+        const b = document.createElement('button');
+        b.className = 'tab'; b.type = 'button'; b.textContent = name;
+        b.addEventListener('click', () => this.setGains(g.slice(), false));
+        this.el.tabs.appendChild(b);
+        return b;
+      });
+
+      this.el.reset.addEventListener('click', () => this.setGains([0, 0, 0], false));
+      this.el.play.addEventListener('click', () => (this.playing ? this.pause() : this.play()));
+      this.el.save.addEventListener('click', () => this.save());
+      this.bindWave();
+      this.updateTabHighlight();
+    }
+
+    initSpecs(summary) {
+      if (this.kind === 'fir') {
+        this.el.kdesc.textContent = `Jendela Kaiser (β = ${summary.fir_beta}) · M = ${summary.fir_order} (${summary.fir_taps} tap) · fase linear · overlap-save`;
+        this.el.sMac.textContent = `${summary.mac_fir_direct.toLocaleString('id-ID')} perkalian/sampel (3 × ${summary.fir_taps} koefisien direct form | FFT overlap-save)`;
+      } else {
+        const o = summary.iir_orders, s = summary.iir_sections;
+        this.el.kdesc.textContent = `Butterworth SOS · Low orde ${o.Bass} · Mid orde ${o.Mid} · High orde ${o.Treble}`;
+        this.el.sMac.textContent = `${summary.mac_iir} perkalian/sampel (${s.Bass} + ${s.Mid} + ${s.Treble} = ${summary.iir_total_sos} SOS × 5 koefisien · −${summary.mac_reduction_pct}%)`;
+      }
+      this.el.sBuf.textContent = fmtMs(summary.buffering_ms);
+    }
+
+    updateTabHighlight() {
+      this.valEls.forEach((el, i) => { el.textContent = fmtDb(this.gainsDb[i]); });
+      this.tabEls.forEach((t, i) => t.classList.toggle('active', PRESETS[i][1].every((v, k) => v === this.gainsDb[k])));
+    }
+
+    setGains(db, fromUI) {
+      this.gainsDb = db.slice();
+      if (!fromUI) this.sliders.forEach((s, i) => s.set(db[i]));
+      this.updateTabHighlight();
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = setTimeout(() => this.processPython(), fromUI ? 65 : 0);
+      scheduleQuantAudio(fromUI ? 180 : 20);
+    }
+
+    async processPython() {
+      if (!T.src) return;
+      const mySeq = ++this.reqSeq;
+      const prec = T.precision;
+      this.el.precBadge.textContent = prec === 'float16' ? 'Float16 (16-bit)' : prec === 'float32' ? 'Float32 (32-bit)' : 'Float64 (64-bit)';
+      this.el.precBadge.style.color = prec === 'float16' ? '#ff8b8b' : '#9fb3e3';
+      this.el.refLg.style.display = prec === 'float64' ? 'none' : 'inline';
+
+      try {
+        const res = await fetch(API_BASE + '/process', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source_id: T.src.source_id,
+            mode: this.kind,
+            gains: this.gainsDb,
+            precision: prec,
+          }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const buf = await res.arrayBuffer();
+        if (mySeq !== this.reqSeq) return; // abaikan respons usang saat user geser cepat
+
+        const parsed = parseProcessResponse(buf);
+        this.proc = parsed;
+        this.audioBuf = null; // bangun AudioBuffer lazy / saat play atau swap
+        this.dirty = true;
+        this.lastBlockShown = -1;
+        this.updateStatsForBlock(Math.floor(currentSample() / BLOCK));
+        if (this.playing) {
+          this.swapPlayingAudio(currentSample());
+        } else {
+          this.updateSpectrumAt(currentSample(), true);
+          this.setStatusIdle();
+        }
+      } catch (err) {
+        this.el.status.textContent = 'Galat Python DSP: ' + err.message;
+      }
+    }
+
+    buildAudioBuffer(ctx) {
+      if (!this.proc) return null;
+      if (this.audioBuf && this.audioBuf.sampleRate === ctx.sampleRate && this.audioBuf.length === this.proc.yOut.length) {
+        return this.audioBuf;
+      }
+      const y = this.proc.yOut, sc = this.proc.hdr.play_scale;
+      const ab = ctx.createBuffer(1, y.length, FS);
+      const ch = ab.getChannelData(0);
+      if (sc === 1.0) ch.set(y);
+      else for (let i = 0; i < y.length; i++) ch[i] = y[i] * sc;
+      this.audioBuf = ab;
+      return ab;
+    }
+
+    swapPlayingAudio(atSample) {
+      const ctx = ensureCtx();
+      const ab = this.buildAudioBuffer(ctx);
+      if (!ab) return;
+      const oldSrc = this.srcNode;
+      const newSrc = ctx.createBufferSource();
+      newSrc.buffer = ab;
+      const gNode = ctx.createGain();
+      gNode.gain.setValueAtTime(1.0, ctx.currentTime);
+      newSrc.connect(gNode);
+      gNode.connect(ctx.destination);
+
+      const offsetSec = clamp(atSample / FS, 0, Math.max(0, ab.duration - 0.002));
+      newSrc.onended = () => {
+        if (this.srcNode === newSrc && this.playing) {
+          T.pos = T.src ? T.src.length : 0;
+          this.pause(true);
+        }
+      };
+      if (oldSrc) {
+        oldSrc.onended = null;
+        try { oldSrc.stop(); oldSrc.disconnect(); } catch (e) {}
+      }
+      if (this.gainNode) { try { this.gainNode.disconnect(); } catch (e) {} }
+      newSrc.start(0, offsetSec);
+      T.playStartTime = ctx.currentTime;
+      T.playStartSample = Math.floor(offsetSec * FS);
+      this.srcNode = newSrc;
+      this.gainNode = gNode;
+    }
+
+    async play() {
+      if (!T.src) return;
+      if (!this.proc) await this.processPython();
+      if (!this.proc) return;
+      const ctx = ensureCtx();
+      if (ctx.state === 'suspended') await ctx.resume();
+      if (T.active && T.active !== this) T.active.pause(false);
+      if (T.pos >= T.src.length - BLOCK) T.pos = 0;
+
+      this.sIn.fill(-120); this.sOut.fill(-120);
+      this.playing = true;
+      T.active = this;
+      this.swapPlayingAudio(T.pos);
+      this.el.play.innerHTML = PAUSE_SVG;
+      this.root.classList.add('playing');
+    }
+
+    pause(fromEnd) {
+      if (!fromEnd && this.playing) {
+        T.pos = currentSample();
+      }
+      if (this.srcNode) {
+        this.srcNode.onended = null;
+        try { this.srcNode.stop(); this.srcNode.disconnect(); } catch (e) {}
+        this.srcNode = null;
+      }
+      if (this.gainNode) { try { this.gainNode.disconnect(); } catch (e) {} this.gainNode = null; }
+      this.playing = false;
+      if (T.active === this) T.active = null;
+      this.el.play.innerHTML = PLAY_SVG;
+      this.root.classList.remove('playing');
+      this.dirty = true;
+      const bIdx = Math.floor(T.pos / BLOCK);
+      panels.forEach((p) => {
+        p.updateSpectrumAt(T.pos, true);
+        p.updateStatsForBlock(bIdx);
+        p.drawSpectrum(bIdx);
+      });
+      this.setStatusIdle();
+    }
+
+    setStatusIdle() {
+      if (!T.src) return;
+      const m = this.proc ? this.proc.hdr.metrics : null;
+      const extra = m && m.clipped_samples > 0 ? ` · Peak ${m.peak.toFixed(2)} (${m.clipped_pct}% > 1)` : '';
+      this.el.status.textContent = `${this.kind.toUpperCase()} siap · ${T.precision} · ${fmtTime(T.src.length / FS)}, 48 kHz${extra}`;
+    }
+
+    onSource() {
+      const s = T.src;
+      this.el.wave.classList.add('loaded');
+      this.el.wtitle.textContent = s.name;
+      this.el.t1.textContent = fmtTime(s.length / FS);
+      this.el.tmid.textContent = fmtTime(s.length / FS);
+      this.el.ph.style.display = 'block';
+      this.el.play.disabled = false;
+      this.el.save.disabled = false;
+      this.sIn.fill(-120); this.sOut.fill(-120);
+      this.drawWave();
+      this.updatePlayhead(0);
+      this.processPython();
+    }
+
+    updateStatsForBlock(bIdx) {
+      if (!this.proc) return;
+      const m = this.proc.hdr.metrics;
+      const b = clamp(bIdx, 0, this.proc.compMs.length - 1);
+      const buf = m.buffering_ms;
+      const gd = this.proc.gdMs[b];
+      const comp = this.proc.compMs[b];
+      const tot = this.proc.totalMs[b];
+      const fdom = this.proc.fDomHz[b];
+
+      this.el.sBuf.textContent = fmtMs(buf);
+      this.el.sBufx.textContent = this.playing
+        ? `blok #${b + 1} / ${m.n_blocks} (${BLOCK} smp)`
+        : `${m.n_blocks} blok × ${BLOCK} sampel`;
+
+      if (this.kind === 'fir') {
+        this.el.sGd.textContent = fmtMs(gd);
+        this.el.sGdx.textContent = `konstan (M/2 = ${T.quant ? T.quant.summary.fir_delay_samples : 1033} sampel)`;
+      } else {
+        this.el.sGd.textContent = `${fmtMs(gd)} @ ${Math.round(fdom)} Hz`;
+        this.el.sGdx.textContent = `spektrum aktif · rentang ${m.min_gd_ms.toFixed(1)}–${m.max_gd_ms.toFixed(1)} ms`;
+      }
+
+      this.el.sComp.textContent = fmtMs(comp);
+      this.el.sCompx.textContent = `rata2 ${fmtMs(m.mean_comp_ms)} · maks ${fmtMs(m.max_comp_ms)}`;
+
+      this.el.sTot.textContent = fmtMs(tot);
+      const ok = tot <= 50.0;
+      this.el.sOk.textContent = ok ? `≤ 50 ms ✓ (${m.pct_under_50ms}% blok)` : `> 50 ms ✗ (${m.pct_under_50ms}% ≤50)`;
+      this.el.sOk.className = 's-ok ' + (ok ? 'ok' : 'bad');
+
+      this.el.liveF.textContent = `f_dom: ${Math.round(fdom)} Hz · blok #${b + 1}`;
+      if (this.playing) {
+        const extra = m.clipped_samples > 0 ? ` · Peak ${m.peak.toFixed(2)}` : '';
+        this.el.status.textContent = `Memutar ${this.kind.toUpperCase()} (${T.precision}) · blok #${b + 1}/${m.n_blocks} · ${Math.round(fdom)} Hz${extra}`;
+      }
+    }
+
+    /* --- waveform -------------------------------------------------------- */
+    bindWave() {
+      const wc = this.el.wcanvas;
+      const seek = (e) => {
+        if (!T.src) return;
+        const r = wc.getBoundingClientRect();
+        const newPos = Math.floor(clamp((e.clientX - r.left) / r.width, 0, 1) * T.src.length);
+        T.pos = newPos;
+        if (T.active && T.active.playing) {
+          T.active.swapPlayingAudio(newPos);
+        } else {
+          panels.forEach((p) => {
+            p.updatePlayhead(newPos);
+            p.updateSpectrumAt(newPos, true);
+            p.updateStatsForBlock(Math.floor(newPos / BLOCK));
+            p.drawSpectrum(Math.floor(newPos / BLOCK));
+          });
+        }
+      };
+      let mine = false;
+      wc.addEventListener('pointerdown', (e) => { if (!T.src) return; mine = true; wc.setPointerCapture(e.pointerId); seek(e); });
+      wc.addEventListener('pointermove', (e) => { if (mine) seek(e); });
+      const end = () => { mine = false; };
+      wc.addEventListener('pointerup', end); wc.addEventListener('pointercancel', end);
+    }
+
+    drawWave() {
+      const b = fit(this.el.base);
+      const pl = fit(this.el.played);
+      if (!b || !pl) return;
+      if (!T.src) {
+        b.g.clearRect(0, 0, b.w, b.h); pl.g.clearRect(0, 0, pl.w, pl.h);
+        return;
+      }
+      const mn = T.src.peaks_min, mx = T.src.peaks_max, nb = mn.length;
+      let peak = 0.001;
+      for (let i = 0; i < nb; i++) peak = Math.max(peak, -mn[i], mx[i]);
+
+      const paint = (ctxInfo, color) => {
+        const { g, w, h } = ctxInfo;
+        g.clearRect(0, 0, w, h);
+        g.fillStyle = color;
+        const mid = h / 2, sc = (h / 2) * 0.92 / peak;
+        for (let px = 0; px < w; px++) {
+          const i0 = Math.floor(px * nb / w), i1 = Math.max(i0 + 1, Math.floor((px + 1) * nb / w));
+          let lo = 1e9, hi = -1e9;
+          for (let i = i0; i < i1; i++) { if (mn[i] < lo) lo = mn[i]; if (mx[i] > hi) hi = mx[i]; }
+          const top = mid - hi * sc, bot = mid - lo * sc;
+          g.fillRect(px, top, 1, Math.max(1, bot - top));
+        }
+      };
+      paint(b, '#1fae6c');
+      paint(pl, '#38ffa0');
+    }
+
+    updatePlayhead(pos) {
+      if (!T.src) return;
+      const f = clamp(pos / T.src.length, 0, 1), w = this.el.wcanvas.clientWidth;
+      this.el.ph.style.left = (f * w) + 'px';
+      this.el.phl.style.transform = 'translateX(-' + clamp(f * 100, 0, 100) + '%)';
+      this.el.played.style.clipPath = 'inset(0 ' + ((1 - f) * 100) + '% 0 0)';
+      this.el.phl.textContent = fmtTime(pos / FS);
+      this.el.t0.textContent = fmtTime(pos / FS);
+    }
+
+    /* --- live spectrum & filter response --------------------------------- */
+    updateSpectrumAt(pos, instant) {
+      if (!T.cleanPcm || !this.proc) return;
+      const N = 2048;
+      // Saat awal file (pos < 1024), ambil jendela dari awal sinyal agar spektrum pratinjau terisi
+      const end = Math.max(N, Math.min(T.cleanPcm.length, pos + (pos < N ? N - pos : 0)));
+      const start = Math.max(0, end - N);
+      const re = new Float64Array(N), im = new Float64Array(N);
+      const run = (buf, store) => {
+        for (let i = 0; i < N; i++) {
+          const idx = start + i;
+          re[i] = (idx < buf.length ? buf[idx] : 0) * specWin[i];
+          im[i] = 0;
+        }
+        specFFT.forward(re, im);
+        const alpha = instant ? 1.0 : 0.45;
+        for (let k = 0; k < 1024; k++) {
+          const db = 20 * Math.log10(Math.hypot(re[k], im[k]) / 512 + 1e-6);
+          const clamped = Math.max(db, -120);
+          store[k] = instant ? clamped : store[k] * (1 - alpha) + clamped * alpha;
+        }
+      };
+      run(T.cleanPcm, this.sIn);
+      run(this.proc.yOut, this.sOut);
+    }
+
+    drawSpectrum(bIdx) {
+      const info = fit(this.el.sp);
+      if (!info) return;
+      const { g, w, h } = info;
+      g.clearRect(0, 0, w, h);
+      const pl = 30, pr = 6, pt = 6, pb = 16, pw = w - pl - pr, ph = h - pt - pb, DB0 = 0, DB1 = -90;
+      const X = (f) => pl + Math.log(f / 20) / Math.log(1200) * pw;
+      const Y = (d) => pt + clamp((DB0 - d) / (DB0 - DB1), 0, 1) * ph;
+      g.font = '9.5px Nunito, sans-serif'; g.lineWidth = 1;
+      for (let d = 0; d >= -80; d -= 20) {
+        g.strokeStyle = 'rgba(120,145,215,.18)';
+        g.beginPath(); g.moveTo(pl, Y(d) + .5); g.lineTo(w - pr, Y(d) + .5); g.stroke();
+        g.fillStyle = '#6f84b8'; g.textAlign = 'right'; g.textBaseline = 'middle';
+        g.fillText(String(d), pl - 4, Y(d));
+      }
+      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      [[50, '50'], [100, '100'], [500, '500'], [1000, '1k'], [5000, '5k'], [10000, '10k'], [20000, '20k']].forEach(([f, t]) => {
+        g.strokeStyle = 'rgba(120,145,215,.18)';
+        g.beginPath(); g.moveTo(X(f) + .5, pt); g.lineTo(X(f) + .5, pt + ph); g.stroke();
+        g.fillStyle = '#6f84b8'; g.fillText(t, X(f), h - 3);
+      });
+      const accent = this.kind === 'fir' ? '#19d9ff' : '#ffae42';
+      g.save(); g.setLineDash([3, 3]); g.strokeStyle = 'rgba(255,255,255,.32)';
+      [250, 4000].forEach((f) => { g.beginPath(); g.moveTo(X(f) + .5, pt); g.lineTo(X(f) + .5, pt + ph); g.stroke(); });
+      g.restore();
+
+      const binHz = FS / 2048;
+      const path = (arr) => {
+        const ys = new Float32Array(Math.floor(pw) + 1);
+        for (let px = 0; px < ys.length; px++) {
+          const f = 20 * Math.pow(1200, px / pw), b = f / binHz, b0 = Math.min(1022, Math.floor(b)), fr = b - b0;
+          ys[px] = Y(arr[b0] * (1 - fr) + arr[b0 + 1] * fr);
+        }
+        return ys;
+      };
+      const drawArea = (ys, fillStyle, lineStyle) => {
+        g.beginPath(); g.moveTo(pl, pt + ph);
+        for (let px = 0; px < ys.length; px++) g.lineTo(pl + px, ys[px]);
+        g.lineTo(pl + ys.length - 1, pt + ph); g.closePath();
+        g.fillStyle = fillStyle; g.fill();
+        g.beginPath();
+        for (let px = 0; px < ys.length; px++) px ? g.lineTo(pl + px, ys[px]) : g.moveTo(pl, ys[0]);
+        g.strokeStyle = lineStyle; g.lineWidth = 1.4; g.stroke();
+      };
+      drawArea(path(this.sIn), 'rgba(154,168,204,.22)', 'rgba(185,196,225,.75)');
+      drawArea(path(this.sOut), this.kind === 'fir' ? 'rgba(25,217,255,.20)' : 'rgba(255,174,66,.20)', accent);
+
+      // Penanda frekuensi dominan blok spektrum aktif saat pemutaran
+      if (this.proc && this.proc.fDomHz.length > 0) {
+        const b = clamp(bIdx, 0, this.proc.fDomHz.length - 1);
+        const fdom = clamp(this.proc.fDomHz[b], 20, 22000);
+        const xf = X(fdom);
+        g.save();
+        g.strokeStyle = 'rgba(255,255,255,.65)'; g.lineWidth = 1.1; g.setLineDash([2, 2]);
+        g.beginPath(); g.moveTo(xf, pt); g.lineTo(xf, pt + ph); g.stroke();
+        g.restore();
+      }
+    }
+
+    drawResponse() {
+      const info = fit(this.el.rs);
+      if (!info) return;
+      const { g, w, h } = info;
+      g.clearRect(0, 0, w, h);
+      const pl = 30, pr = 6, pt = 6, pb = 16, pw = w - pl - pr, ph = h - pt - pb;
+      const db = this.proc ? this.proc.respActive : null;
+      const ref = this.proc ? this.proc.respRef64 : null;
+      let maxDb = 15, minDb = -15;
+      if (db) {
+        let pk = 0;
+        for (let i = 0; i < db.length; i++) pk = Math.max(pk, db[i]);
+        if (pk > 14) maxDb = Math.min(24, Math.ceil(pk + 2));
+      }
+      const X = (f) => pl + Math.log(f / 20) / Math.log(1200) * pw;
+      const Y = (d) => pt + (1 - (clamp(d, minDb, maxDb) - minDb) / (maxDb - minDb)) * ph;
+
+      g.font = '9.5px Nunito, sans-serif'; g.lineWidth = 1;
+      for (let d = -12; d <= maxDb; d += 6) {
+        g.strokeStyle = d === 0 ? 'rgba(160,180,240,.45)' : 'rgba(120,145,215,.16)';
+        g.beginPath(); g.moveTo(pl, Y(d) + .5); g.lineTo(w - pr, Y(d) + .5); g.stroke();
+        g.fillStyle = '#6f84b8'; g.textAlign = 'right'; g.textBaseline = 'middle';
+        g.fillText((d > 0 ? '+' : '') + d, pl - 4, Y(d));
+      }
+      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      [[50, '50'], [100, '100'], [500, '500'], [1000, '1k'], [5000, '5k'], [10000, '10k'], [20000, '20k']].forEach(([f, t]) => {
+        g.strokeStyle = 'rgba(120,145,215,.16)';
+        g.beginPath(); g.moveTo(X(f) + .5, pt); g.lineTo(X(f) + .5, pt + ph); g.stroke();
+        g.fillStyle = '#6f84b8'; g.fillText(t, X(f), h - 3);
+      });
+      g.save(); g.setLineDash([3, 3]); g.strokeStyle = 'rgba(255,255,255,.32)';
+      [250, 4000].forEach((f) => { g.beginPath(); g.moveTo(X(f) + .5, pt); g.lineTo(X(f) + .5, pt + ph); g.stroke(); });
+      g.restore();
+
+      if (!db || !T.rfFreqs) return;
+      const freqs = T.rfFreqs;
+      if (T.precision !== 'float64' && ref) {
+        g.save(); g.setLineDash([4, 3]); g.strokeStyle = 'rgba(205, 220, 255, .65)'; g.lineWidth = 1.4;
+        g.beginPath();
+        for (let i = 0; i < freqs.length; i++) {
+          const x = X(freqs[i]), y = Y(ref[i]);
+          i ? g.lineTo(x, y) : g.moveTo(x, y);
+        }
+        g.stroke(); g.restore();
+      }
+      const accent = (T.precision === 'float16' && this.kind === 'iir') ? '#ff6b6b' : (this.kind === 'fir' ? '#19d9ff' : '#ffae42');
+      g.beginPath();
+      for (let i = 0; i < freqs.length; i++) {
+        const x = X(freqs[i]), y = Y(db[i]);
+        i ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.strokeStyle = accent; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+      g.lineTo(X(freqs[freqs.length - 1]), Y(0)); g.lineTo(X(freqs[0]), Y(0)); g.closePath();
+      g.fillStyle = (T.precision === 'float16' && this.kind === 'iir') ? 'rgba(255,107,107,.16)' : (this.kind === 'fir' ? 'rgba(25,217,255,.13)' : 'rgba(255,174,66,.13)');
+      g.fill();
+    }
+
+    frame(pos) {
+      const bIdx = Math.floor(pos / BLOCK);
+      this.updatePlayhead(pos);
+      if (this.playing) {
+        this.updateSpectrumAt(pos, false);
+        if (bIdx !== this.lastBlockShown) {
+          this.lastBlockShown = bIdx;
+          this.updateStatsForBlock(bIdx);
+        }
+        this.drawSpectrum(bIdx);
+      } else if (this.dirty) {
+        this.drawSpectrum(bIdx);
+        this.drawResponse();
+      }
+      if (this.dirty) {
+        this.drawResponse();
+        this.dirty = false;
+      }
+    }
+
+    resize() {
+      this.drawWave();
+      this.dirty = true;
+    }
+
+    async save() {
+      if (!T.src) return;
+      const fmt = this.el.fmtSel.value;
+      const url = `${API_BASE}/download?source_id=${encodeURIComponent(T.src.source_id)}&mode=${this.kind}&precision=${T.precision}&fmt=${fmt}&gains=${this.gainsDb.join(',')}`;
+      const btn = this.el.save, orig = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Menyiapkan…';
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(await res.text());
+        const disp = res.headers.get('Content-Disposition') || '';
+        const match = disp.match(/filename="([^"]+)"/);
+        const filename = match ? match[1] : `equalizer_${this.kind}.wav`;
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        // Gunakan parent document bila satu origin agar lolos sandbox iframe
+        let targetDoc = document;
+        try { if (window.parent && window.parent.document && window.parent.document.body) targetDoc = window.parent.document; } catch (e) {}
+        const a = targetDoc.createElement('a');
+        a.href = blobUrl; a.download = filename; a.style.display = 'none';
+        targetDoc.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+      } catch (err) {
+        this.el.status.textContent = 'Gagal unduh WAV: ' + err.message;
+      } finally {
+        btn.textContent = orig; btn.disabled = false;
+      }
+    }
+  }
+
+  /* -------------------------------------- Render PK-2 Quantization Section */
+  function renderQuantizationSection() {
+    const q = T.quant;
+    if (!q) return;
+    const s = q.summary;
+    const activePrec = T.precision;
+
+    // Update top note
+    const note = document.getElementById('prec-note');
+    if (activePrec === 'float64') {
+      note.innerHTML = 'Mode aktif <b>64-bit (Float64)</b>: <b class="ok">FIR &amp; IIR Memenuhi Rp ≤ 1 dB, As ≥ 40 dB</b>';
+    } else if (activePrec === 'float32') {
+      note.innerHTML = 'Mode aktif <b>32-bit (Float32)</b>: <b class="ok">Memenuhi setelah redistribusi gain SOS (tanpa underflow)</b>';
+    } else {
+      note.innerHTML = 'Mode aktif <b>16-bit (Float16)</b>: <b class="bad">IIR stabil (|p| &lt; 1) namun GAGAL magnitudo (Bass +17,9 dB, Mid ripple 15,5 dB) · FIR tetap lulus</b>';
+    }
+
+    // Cards
+    const iir16Bass = q.mag_table.find((r) => r.metode === 'IIR' && r.pita === 'Bass' && r.presisi === 'float16');
+    const iir16Mid = q.mag_table.find((r) => r.metode === 'IIR' && r.pita === 'Mid' && r.presisi === 'float16');
+    const iir16Treble = q.mag_table.find((r) => r.metode === 'IIR' && r.pita === 'Treble' && r.presisi === 'float16');
+    const midPole = q.pole_table.find((r) => r.pita === 'Mid');
+
+    document.getElementById('qcards').innerHTML = `
+      <div class="qcard">
+        <h3><span>FIR Kaiser (16-bit vs 64-bit)</span><span class="badge ok">Semua Memenuhi ✓</span></h3>
+        <p>Seluruh kutub berada di titik asal <b>z = 0</b> sehingga stabil tanpa syarat pada <b>16-bit</b> maupun <b>64-bit</b>. Ripple maks 16-bit tetap <b>0,097 dB</b> (≤ 1 dB) dan redaman ≥ <b>44,51 dB</b> (≥ 40 dB). Galat rekonstruksi 0 dB terhadap delay murni: <b>${s.fir_sum_err.toExponential(2)}</b>.</p>
+      </div>
+      <div class="qcard">
+        <h3><span>IIR Butterworth (16-bit vs 64-bit)</span><span class="badge bad">16-bit Gagal Magnitudo ✗</span></h3>
+        <p>Semua <b>${s.iir_total_sos} SOS</b> tetap stabil BIBO (margin terkecil Mid 16-bit = <b>${midPole.margin_16.toFixed(6)}</b>), namun pergeseran kutub mengacaukan magnitudo 16-bit: Bass ripple <b>${iir16Bass.ripple_db.toFixed(2)} dB</b> (puncak <b>+${iir16Bass.max_pb_db.toFixed(2)} dB</b>), Mid ripple <b>${iir16Mid.ripple_db.toFixed(2)} dB</b>, Treble redaman <b>${iir16Treble.redaman_db.toFixed(4)} dB</b>.</p>
+      </div>
+      <div class="qcard">
+        <h3><span>Redistribusi Gain SOS &amp; Efisiensi</span><span class="badge info">−${s.mac_reduction_pct}% MAC</span></h3>
+        <p>Sebelum redistribusi gain, pembilang SOS awal Bass &amp; Mid <b>underflow ke 0</b> pada Float32 &amp; Float16. Sesudah redistribusi, seluruh pembilang non-nol dan <b>Float32 lulus</b>. Beban perkalian IIR (<b>${s.mac_iir}</b>/sampel) lebih hemat <b>${s.mac_reduction_pct}%</b> vs FIR direct form (<b>${s.mac_fir_direct.toLocaleString('id-ID')}</b>/sampel).</p>
+      </div>`;
+
+    // Pole tables
+    const tp = document.getElementById('tbl-poles');
+    tp.innerHTML = '<thead><tr><th>Pita</th><th>Orde</th><th>SOS</th><th>Max |p| (64-bit)</th><th>Max |p| (16-bit)</th><th>Margin (1−|p|)</th><th>Shift Δp (32-bit)</th><th>Shift Δp (16-bit)</th><th>Stabil</th></tr></thead><tbody>' +
+      q.pole_table.map((r) => `
+        <tr>
+          <td><b>${r.pita}</b></td><td>${r.orde}</td><td>${r.sos}</td>
+          <td>${r.radius_64.toFixed(6)}</td><td>${r.radius_16.toFixed(6)}</td>
+          <td>${r.margin_16.toFixed(6)}</td>
+          <td>${r.shift_32.toExponential(2)}</td><td>${r.shift_16.toExponential(2)}</td>
+          <td><span class="badge ok">${r.stabil_semua ? 'Stabil' : 'Tidak'}</span></td>
+        </tr>`).join('') + '</tbody>';
+
+    // Underflow table
+    const tu = document.getElementById('tbl-underflow');
+    tu.innerHTML = '<thead><tr><th>Pita</th><th>Presisi</th><th>SOS Nol Sebelum Redistribusi</th><th>SOS Nol Sesudah Redistribusi</th></tr></thead><tbody>' +
+      q.underflow_table.filter((r) => r.presisi !== 'float64').map((r) => `
+        <tr>
+          <td><b>${r.pita}</b></td><td>${r.presisi}</td>
+          <td>${r.sebelum_distribusi.length ? 'SOS #' + r.sebelum_distribusi.join(', ') : 'Tidak ada'}</td>
+          <td>${r.setelah_distribusi.length ? 'SOS #' + r.setelah_distribusi.join(', ') : '<span class="badge ok">0 (Teratasi)</span>'}</td>
+        </tr>`).join('') + '</tbody>';
+
+    // Mag table
+    const tm = document.getElementById('tbl-mag');
+    tm.innerHTML = '<thead><tr><th>Metode</th><th>Pita</th><th>Presisi</th><th>Ripple (dB)</th><th>Redaman (dB)</th><th>Passband (dB)</th><th>Hasil</th></tr></thead><tbody>' +
+      q.mag_table.map((r) => {
+        const cls = r.presisi === activePrec ? (r.lulus ? 'hl' : 'hl16') : '';
+        return `<tr class="${cls}">
+          <td><b>${r.metode}</b></td><td>${r.pita}</td><td>${r.presisi}</td>
+          <td>${r.ripple_db.toFixed(4)}</td><td>${r.redaman_db.toFixed(3)}</td>
+          <td>[${r.min_pb_db.toFixed(2)}, ${r.max_pb_db > 0 ? '+' : ''}${r.max_pb_db.toFixed(2)}]</td>
+          <td><span class="badge ${r.lulus ? 'ok' : 'bad'}">${r.lulus ? 'Memenuhi ✓' : 'Tidak Memenuhi ✗'}</span></td>
+        </tr>`;
+      }).join('') + '</tbody>';
+
+    drawQuantPlots();
+  }
+
+  function drawQuantPlots() {
+    const q = T.quant;
+    if (!q) return;
+
+    // 1. Z-plane Pole plots (Bass, Mid, Treble)
+    ['Bass', 'Mid', 'Treble'].forEach((k) => {
+      const cv = document.getElementById('zcv-' + k);
+      const info = fit(cv);
+      if (!info) return;
+      const { g, w, h } = info;
+      g.clearRect(0, 0, w, h);
+      const d = q.pole_plot[k];
+      const [x0, x1] = d.xlim, [y0, y1] = d.ylim;
+      const pl = 28, pr = 8, pt = 8, pb = 18, pw = w - pl - pr, ph = h - pt - pb;
+      const X = (re) => pl + (re - x0) / (x1 - x0) * pw;
+      const Y = (im) => pt + (1 - (im - y0) / (y1 - y0)) * ph;
+
+      g.strokeStyle = 'rgba(120,145,215,.16)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(pl, Y(0)); g.lineTo(w - pr, Y(0)); g.stroke();
+      g.strokeRect(pl, pt, pw, ph);
+
+      // Unit circle arc
+      g.save();
+      g.beginPath(); g.rect(pl, pt, pw, ph); g.clip();
+      g.setLineDash([4, 3]); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.2;
+      g.beginPath();
+      for (let i = 0; i <= 400; i++) {
+        const th = -Math.PI * 0.4 + Math.PI * 0.8 * i / 400;
+        const px = X(Math.cos(th)), py = Y(Math.sin(th));
+        i === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+      }
+      g.stroke();
+      g.restore();
+
+      // Plot points: float16 circles, float32 +, float64 x
+      const drawPts = (pts, style) => {
+        for (let i = 0; i < pts.re.length; i++) {
+          const px = X(pts.re[i]), py = Y(pts.im[i]);
+          if (px < pl - 5 || px > w - pr + 5 || py < pt - 5 || py > pt + ph + 5) continue;
+          if (style === 'o') {
+            g.strokeStyle = '#ff8b8b'; g.lineWidth = 1.3;
+            g.beginPath(); g.arc(px, py, 3.3, 0, Math.PI * 2); g.stroke();
+          } else if (style === '+') {
+            g.strokeStyle = '#46e08c'; g.lineWidth = 1.2;
+            g.beginPath(); g.moveTo(px - 2.5, py); g.lineTo(px + 2.5, py); g.moveTo(px, py - 2.5); g.lineTo(px, py + 2.5); g.stroke();
+          } else {
+            g.strokeStyle = '#19d9ff'; g.lineWidth = 1.2;
+            g.beginPath(); g.moveTo(px - 2.2, py - 2.2); g.lineTo(px + 2.2, py + 2.2); g.moveTo(px - 2.2, py + 2.2); g.lineTo(px + 2.2, py - 2.2); g.stroke();
+          }
+        }
+      };
+      drawPts(d.float16, 'o');
+      drawPts(d.float32, '+');
+      drawPts(d.float64, 'x');
+
+      g.fillStyle = '#7f93c4'; g.font = '9px Nunito, sans-serif';
+      g.textAlign = 'left'; g.fillText(x0.toFixed(2), pl, h - 4);
+      g.textAlign = 'right'; g.fillText(x1.toFixed(2), w - pr, h - 4);
+      g.textAlign = 'right'; g.fillText('0', pl - 4, Y(0) + 3);
+    });
+
+    // 2. IIR Magnitude quantization curves
+    const freqs = q.mag_plot.freqs;
+    ['Bass', 'Mid', 'Treble'].forEach((k) => {
+      const cv = document.getElementById('mcv-' + k);
+      const info = fit(cv);
+      if (!info) return;
+      const { g, w, h } = info;
+      g.clearRect(0, 0, w, h);
+      const pl = 28, pr = 6, pt = 8, pb = 18, pw = w - pl - pr, ph = h - pt - pb;
+      const X = (f) => pl + Math.log(f / 20) / Math.log(1200) * pw;
+      const Y = (d) => pt + (1 - (clamp(d, -80, 22) + 80) / 102) * ph;
+
+      g.font = '9px Nunito, sans-serif'; g.lineWidth = 1;
+      [-80, -40, 0, 20].forEach((d) => {
+        g.strokeStyle = d === 0 ? 'rgba(160,180,240,.45)' : 'rgba(120,145,215,.16)';
+        g.beginPath(); g.moveTo(pl, Y(d) + .5); g.lineTo(w - pr, Y(d) + .5); g.stroke();
+        g.fillStyle = '#6f84b8'; g.textAlign = 'right'; g.fillText(String(d), pl - 3, Y(d) + 3);
+      });
+      [[100, '100'], [1000, '1k'], [10000, '10k']].forEach(([f, t]) => {
+        g.fillStyle = '#6f84b8'; g.textAlign = 'center'; g.fillText(t, X(f), h - 4);
+      });
+
+      const plotLine = (arr, color, dash) => {
+        g.save(); if (dash) g.setLineDash(dash);
+        g.strokeStyle = color; g.lineWidth = 1.6;
+        g.beginPath();
+        for (let i = 0; i < freqs.length; i++) {
+          const x = X(freqs[i]), y = Y(arr[i]);
+          i ? g.lineTo(x, y) : g.moveTo(x, y);
+        }
+        g.stroke(); g.restore();
+      };
+      plotLine(q.mag_plot.iir.float64[k], '#19d9ff', null);
+      plotLine(q.mag_plot.iir.float32[k], '#46e08c', [5, 3]);
+      plotLine(q.mag_plot.iir.float16[k], '#ff8b8b', [2, 2]);
+    });
+
+    // 3. Unity-gain Reconstruction 0 dB
+    const rcv = document.getElementById('recon-cv');
+    const rinfo = fit(rcv);
+    if (rinfo) {
+      const { g, w, h } = rinfo;
+      g.clearRect(0, 0, w, h);
+      const pl = 32, pr = 8, pt = 8, pb = 18, pw = w - pl - pr, ph = h - pt - pb;
+      const X = (f) => pl + Math.log(f / 20) / Math.log(1200) * pw;
+      const Y = (d) => pt + (1 - (clamp(d, -20, 22) + 20) / 42) * ph;
+
+      g.font = '9.5px Nunito, sans-serif'; g.lineWidth = 1;
+      [-12, 0, 12, 20].forEach((d) => {
+        g.strokeStyle = d === 0 ? 'rgba(160,180,240,.5)' : 'rgba(120,145,215,.16)';
+        g.beginPath(); g.moveTo(pl, Y(d) + .5); g.lineTo(w - pr, Y(d) + .5); g.stroke();
+        g.fillStyle = '#6f84b8'; g.textAlign = 'right'; g.fillText((d > 0 ? '+' : '') + d, pl - 4, Y(d) + 3);
+      });
+      [[50, '50'], [100, '100'], [250, '250'], [1000, '1k'], [4000, '4k'], [10000, '10k']].forEach(([f, t]) => {
+        g.strokeStyle = 'rgba(120,145,215,.16)';
+        g.beginPath(); g.moveTo(X(f) + .5, pt); g.lineTo(X(f) + .5, pt + ph); g.stroke();
+        g.fillStyle = '#6f84b8'; g.textAlign = 'center'; g.fillText(t, X(f), h - 4);
+      });
+      const rfreqs = q.reconstruction.freqs;
+      const drawR = (arr, col, dash) => {
+        g.save(); if (dash) g.setLineDash(dash);
+        g.strokeStyle = col; g.lineWidth = 1.7; g.beginPath();
+        for (let i = 0; i < rfreqs.length; i++) {
+          const x = X(rfreqs[i]), y = Y(arr[i]);
+          i ? g.lineTo(x, y) : g.moveTo(x, y);
+        }
+        g.stroke(); g.restore();
+      };
+      drawR(q.reconstruction.fir.float64, '#19d9ff', null);
+      drawR(q.reconstruction.iir.float64, '#ffae42', null);
+      drawR(q.reconstruction.iir.float16, '#ff8b8b', [3, 3]);
+    }
+  }
+
+  /* ------------------------------ Dynamic Audio Quantization (16 vs 64-bit) */
+  function scheduleQuantAudio(delayMs) {
+    clearTimeout(T.qaTimer);
+    T.qaTimer = setTimeout(refreshQuantAudio, delayMs);
+  }
+
+  async function refreshQuantAudio() {
+    if (!T.src || panels.length < 2) return;
+    const mySeq = ++T.qaSeq;
+    const firG = panels[0].gainsDb.slice();
+    const iirG = panels[1].gainsDb.slice();
+    document.getElementById('qa-title').textContent = `${T.src.name} (menghitung…)`;
+    try {
+      const res = await fetch(API_BASE + '/quant_audio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_id: T.src.source_id, fir_gains: firG, iir_gains: iirG }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (mySeq !== T.qaSeq) return;
+      T.quantAudio = data;
+      T.lastQaBlk = -1;
+      renderQuantAudio();
+    } catch (err) {
+      document.getElementById('qa-title').textContent = 'Gagal menghitung: ' + err.message;
+    }
+  }
+
+  function renderQuantAudio() {
+    const qa = T.quantAudio;
+    if (!qa) return;
+    document.getElementById('qa-title').textContent = `${qa.source_name} (${qa.duration_s} s)`;
+    document.getElementById('qa-gains-tag').textContent =
+      `FIR [${qa.fir_gains.join(', ')}] dB · IIR [${qa.iir_gains.join(', ')}] dB`;
+
+    const tb = document.getElementById('tbl-qaudio');
+    const rowHtml = (met, col, m) => `
+      <tr>
+        <td><b style="color:${col}">${met}</b></td>
+        <td><b>${m.sqnr_db > 100 ? '> 100' : m.sqnr_db.toFixed(2)} dB</b></td>
+        <td>${m.max_err.toExponential(2)}</td>
+        <td>${m.s64.peak.toFixed(3)} → <b style="color:${m.s16.peak > 1 ? '#ff8b8b' : '#46e08c'}">${m.s16.peak.toFixed(3)}</b></td>
+        <td>${m.s64.rms_dbfs.toFixed(1)} → ${m.s16.rms_dbfs.toFixed(1)}</td>
+        <td>${m.s64.clipped_pct}% → <b style="color:${m.s16.clipped_pct > 0 ? '#ff8b8b' : '#46e08c'}">${m.s16.clipped_pct}%</b></td>
+      </tr>`;
+    tb.innerHTML =
+      '<thead><tr><th>Metode</th><th>SQNR (64 vs 16)</th><th>Galat Maks</th><th>Peak (64→16)</th><th>RMS dBFS (64→16)</th><th>Klip &gt;1 (64→16)</th></tr></thead><tbody>' +
+      rowHtml('FIR', '#19d9ff', qa.fir) +
+      rowHtml('IIR', '#ffae42', qa.iir) +
+      '</tbody>';
+
+    drawQuantAudioSpectrum();
+    updateQuantAudioLive(Math.floor(currentSample() / BLOCK), true);
+  }
+
+  function drawQuantAudioSpectrum() {
+    const qa = T.quantAudio;
+    if (!qa) return;
+    const info = fit(document.getElementById('qa-spec-cv'));
+    if (!info) return;
+    const { g, w, h } = info;
+    g.clearRect(0, 0, w, h);
+    const sp = qa.spectrum, freqs = sp.freqs;
+    const allVals = [...sp.input, ...sp.fir_64, ...sp.iir_64, ...sp.iir_16];
+    let hiDb = -20, loDb = -100;
+    for (const v of allVals) if (v > hiDb) hiDb = v;
+    hiDb = Math.min(10, Math.ceil((hiDb + 5) / 10) * 10);
+    loDb = hiDb - 80;
+
+    const pl = 34, pr = 8, pt = 8, pb = 18, pw = w - pl - pr, ph = h - pt - pb;
+    const X = (f) => pl + Math.log(f / 20) / Math.log(1200) * pw;
+    const Y = (d) => pt + (1 - (clamp(d, loDb, hiDb) - loDb) / (hiDb - loDb)) * ph;
+
+    g.font = '9.5px Nunito, sans-serif'; g.lineWidth = 1;
+    for (let d = hiDb; d >= loDb; d -= 20) {
+      g.strokeStyle = 'rgba(120,145,215,.16)';
+      g.beginPath(); g.moveTo(pl, Y(d) + .5); g.lineTo(w - pr, Y(d) + .5); g.stroke();
+      g.fillStyle = '#6f84b8'; g.textAlign = 'right'; g.fillText(String(d), pl - 4, Y(d) + 3);
+    }
+    [[50, '50'], [100, '100'], [250, '250'], [1000, '1k'], [4000, '4k'], [10000, '10k']].forEach(([f, t]) => {
+      g.strokeStyle = 'rgba(120,145,215,.16)';
+      g.beginPath(); g.moveTo(X(f) + .5, pt); g.lineTo(X(f) + .5, pt + ph); g.stroke();
+      g.fillStyle = '#6f84b8'; g.textAlign = 'center'; g.fillText(t, X(f), h - 4);
+    });
+
+    const plotS = (arr, col, dash, lw) => {
+      g.save(); if (dash) g.setLineDash(dash);
+      g.strokeStyle = col; g.lineWidth = lw; g.beginPath();
+      for (let i = 0; i < freqs.length; i++) {
+        const x = X(freqs[i]), y = Y(arr[i]);
+        i ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.stroke(); g.restore();
+    };
+    plotS(sp.input, 'rgba(165,178,212,.55)', null, 1.1);
+    plotS(sp.fir_64, '#19d9ff', null, 1.5);
+    plotS(sp.fir_16, '#19d9ff', [4, 3], 1.2);
+    plotS(sp.iir_64, '#ffae42', null, 1.5);
+    plotS(sp.iir_16, '#ff6b6b', [2, 2], 1.7);
+  }
+
+  function drawQuantAudioError(bIdx) {
+    const qa = T.quantAudio;
+    if (!qa) return;
+    const info = fit(document.getElementById('qa-err-cv'));
+    if (!info) return;
+    const { g, w, h } = info;
+    g.clearRect(0, 0, w, h);
+    const firE = qa.block_err_db.fir, iirE = qa.block_err_db.iir, nb = iirE.length;
+    const pl = 34, pr = 8, pt = 8, pb = 18, pw = w - pl - pr, ph = h - pt - pb;
+    const loDb = -120, hiDb = 10;
+    const X = (b) => pl + (nb <= 1 ? 0 : b / (nb - 1)) * pw;
+    const Y = (d) => pt + (1 - (clamp(d, loDb, hiDb) - loDb) / (hiDb - loDb)) * ph;
+
+    g.font = '9.5px Nunito, sans-serif'; g.lineWidth = 1;
+    [-100, -60, -20, 0].forEach((d) => {
+      g.strokeStyle = d === 0 ? 'rgba(255,107,107,.35)' : 'rgba(120,145,215,.16)';
+      g.beginPath(); g.moveTo(pl, Y(d) + .5); g.lineTo(w - pr, Y(d) + .5); g.stroke();
+      g.fillStyle = '#6f84b8'; g.textAlign = 'right'; g.fillText(String(d), pl - 4, Y(d) + 3);
+    });
+    g.fillStyle = '#6f84b8'; g.textAlign = 'left'; g.fillText('0 s', pl, h - 4);
+    g.textAlign = 'right'; g.fillText(qa.duration_s.toFixed(1) + ' s', w - pr, h - 4);
+
+    const drawCurve = (arr, col) => {
+      g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath();
+      const step = Math.max(1, Math.floor(arr.length / Math.max(100, pw)));
+      for (let i = 0; i < arr.length; i += step) {
+        const x = X(i), y = Y(arr[i]);
+        i === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+      }
+      g.stroke();
+    };
+    drawCurve(firE, '#19d9ff');
+    drawCurve(iirE, '#ff8b8b');
+
+    // Playhead live mengikuti audio yang diputar
+    const bx = X(clamp(bIdx, 0, Math.max(0, nb - 1)));
+    g.strokeStyle = '#ffffff'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(bx, pt); g.lineTo(bx, pt + ph); g.stroke();
+  }
+
+  function updateQuantAudioLive(bIdx, forceDraw) {
+    const qa = T.quantAudio;
+    if (!qa) return;
+    const b = clamp(bIdx, 0, qa.n_blocks - 1);
+    if (!forceDraw && b === T.lastQaBlk) return;
+    T.lastQaBlk = b;
+    document.getElementById('qa-live-blk').textContent = `Blok #${b + 1} / ${qa.n_blocks}`;
+    document.getElementById('qa-live-fir').textContent = `${qa.block_err_db.fir[b].toFixed(1)} dBFS`;
+    document.getElementById('qa-live-iir').textContent = `${qa.block_err_db.iir[b].toFixed(1)} dBFS`;
+    drawQuantAudioError(b);
+  }
+
+  /* ---------------------------------------------- Source Loading & Precision */
+  async function applyNewSource(meta) {
+    panels.forEach((p) => { if (p.playing) p.pause(false); });
+    T.src = meta;
+    T.pos = 0;
+    const f = document.getElementById('fname');
+    f.textContent = `${meta.name} · ${fmtTime(meta.length / FS)} · ${meta.decoder}`;
+    f.classList.add('ok');
+
+    const m = meta.pk1_metrics;
+    document.getElementById('pk1-info').innerHTML =
+      `${m.durasi_s} s (${m.jumlah_blok} blok × 1024 smp) &nbsp;|&nbsp; DC Offset: <b>${m.dc_offset_awal}</b> → <b>${m.dc_offset_akhir}</b> &nbsp;|&nbsp; RMS: <b>${m.rms_dbfs} dBFS</b> &nbsp;|&nbsp; Energi Pita: Low <b>${m.energi_low_pct}%</b> · Mid <b>${m.energi_mid_pct}%</b> · High <b>${m.energi_high_pct}%</b>`;
+
+    // Ambil sinyal bersih Float32 dari Python PK-1 untuk live spectrum sebelum EQ
+    const pcmRes = await fetch(`${API_BASE}/source_pcm?source_id=${encodeURIComponent(meta.source_id)}`);
+    T.cleanPcm = new Float32Array(await pcmRes.arrayBuffer());
+    panels.forEach((p) => p.onSource());
+    scheduleQuantAudio(0);
+  }
+
+  async function uploadFile(file) {
+    const f = document.getElementById('fname');
+    f.classList.remove('ok');
+    f.textContent = `Mengunggah & memproses PK-1 (48 kHz + DC Blocker): ${file.name}…`;
+    try {
+      const res = await fetch(`${API_BASE}/upload?name=${encodeURIComponent(file.name)}`, {
+        method: 'POST',
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal mengunggah berkas.');
+      await applyNewSource(data);
+    } catch (err) {
+      f.textContent = 'Gagal membaca berkas: ' + err.message;
+    }
+  }
+
+  async function loadSample(id) {
+    const f = document.getElementById('fname');
+    f.classList.remove('ok');
+    f.textContent = 'Memuat sampel audio di backend Python…';
+    try {
+      const res = await fetch(`${API_BASE}/load_sample`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal memuat sampel.');
+      await applyNewSource(data);
+    } catch (err) {
+      f.textContent = 'Galat memuat sampel: ' + err.message;
+    }
+  }
+
+  function setPrecision(prec) {
+    if (T.precision === prec) return;
+    T.precision = prec;
+    document.querySelectorAll('#prec-seg button, #prec-seg-2 button').forEach((b) => {
+      const on = b.dataset.prec === prec;
+      b.classList.toggle('active', on);
+      b.classList.toggle('warn', on && prec === 'float16');
+    });
+    renderQuantizationSection();
+    panels.forEach((p) => p.processPython());
+  }
+
+  /* ------------------------------------------------------------------- Boot */
+  const split = document.getElementById('split');
+  ['fir', 'iir'].forEach((k) => { const p = new Panel(k); panels.push(p); split.appendChild(p.root); });
+
+  document.getElementById('file').addEventListener('change', (e) => {
+    if (e.target.files[0]) uploadFile(e.target.files[0]);
+    e.target.value = '';
+  });
+  document.getElementById('demo').addEventListener('click', () => {
+    document.getElementById('dataset-sel').value = '';
+    loadSample('demo');
+  });
+  document.getElementById('dataset-sel').addEventListener('change', (e) => {
+    if (e.target.value) loadSample(e.target.value);
+  });
+  document.querySelectorAll('#prec-seg button, #prec-seg-2 button').forEach((b) => {
+    b.addEventListener('click', () => setPrecision(b.dataset.prec));
+  });
+  document.getElementById('jump-quant').addEventListener('click', () => {
+    document.getElementById('quant-section').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // Drag & drop
+  const veil = document.getElementById('dropveil');
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; veil.classList.add('on'); });
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; veil.classList.remove('on'); } });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault(); dragDepth = 0; veil.classList.remove('on');
+    const f = e.dataTransfer.files[0]; if (f) uploadFile(f);
+  });
+
+  window.addEventListener('resize', () => {
+    panels.forEach((p) => p.resize());
+    drawQuantPlots();
+    drawQuantAudioSpectrum();
+    drawQuantAudioError(Math.floor(currentSample() / BLOCK));
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !/^(INPUT|BUTTON|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.getAttribute('role') !== 'slider') {
+      e.preventDefault();
+      const p = T.active || panels[0];
+      if (T.src) (p.playing ? p.pause(false) : p.play());
+    }
+  });
+
+  (function loop() {
+    const pos = currentSample();
+    panels.forEach((p) => p.frame(pos));
+    updateQuantAudioLive(Math.floor(pos / BLOCK), false);
+    requestAnimationFrame(loop);
+  })();
+
+  (async function boot() {
+    try {
+      const res = await fetch(API_BASE + '/init');
+      const init = await res.json();
+      T.rfFreqs = init.rf_freqs;
+      T.quant = init.quantization;
+
+      const sel = document.getElementById('dataset-sel');
+      (init.dataset || []).forEach((d) => {
+        const opt = document.createElement('option');
+        opt.value = d.id; opt.textContent = d.title;
+        sel.appendChild(opt);
+      });
+
+      panels.forEach((p) => p.initSpecs(init.quantization.summary));
+      renderQuantizationSection();
+      if (init.default_source) {
+        await applyNewSource(init.default_source);
+      }
+    } catch (err) {
+      document.getElementById('fname').textContent = 'Gagal terhubung ke server Python: ' + err.message;
+    }
+  })();
+})();
+</script>
+</body>
+</html>
